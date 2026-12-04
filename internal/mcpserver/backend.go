@@ -85,10 +85,10 @@ func (b *LocalBackend) OutputMode() string { return b.A.Cfg.Get().OutputMode }
 // ---------------------------------------------------------------- remote
 
 type RemoteBackend struct {
-	Base       string // http://127.0.0.1:7788
-	OutDir     string
-	OutMode    string
-	hc         *http.Client
+	Base    string // http://127.0.0.1:7788
+	OutDir  string
+	OutMode string
+	hc      *http.Client
 }
 
 func NewRemote(base, outDir, outMode string) *RemoteBackend {

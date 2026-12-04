@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import Icon from './Icon.vue'
-import { store } from '../store'
+import { currentModel, store } from '../store'
 import { TIERS } from '../lib/format'
 
 const nav = [
@@ -27,6 +27,7 @@ const stateLabel = computed(
 const dotClass = computed(() =>
   state.value === 'ready' || state.value === 'external' ? 'ready' : state.value === 'starting' ? 'starting' : state.value === 'error' || state.value === 'offline' ? 'error' : '',
 )
+const model = computed(() => currentModel())
 const gpu = computed(() => store.status?.gpu)
 const vramPct = computed(() => (gpu.value ? Math.min(100, (gpu.value.mem_used_mib / gpu.value.mem_total_mib) * 100) : 0))
 const tier = computed(() => TIERS[engine.value?.health?.active_tier ?? 0])
@@ -41,7 +42,7 @@ const setupNeeded = computed(() => {
     <div class="brand">
       <span class="logo" aria-hidden="true"></span>
       <span class="word">orbiq</span>
-      <span class="ver">Drama-3</span>
+      <span class="ver">Studio</span>
     </div>
 
     <nav class="nav">
@@ -60,6 +61,7 @@ const setupNeeded = computed(() => {
         <span class="status-label">{{ stateLabel }}</span>
         <span v-if="tier" class="tier">{{ store.status?.readiness.quant }} · {{ tier }}</span>
       </div>
+      <div v-if="model" class="model" :title="model.vendor + ' ' + model.name">{{ model.name }}</div>
       <template v-if="gpu">
         <div class="gpu" :title="gpu.name">{{ gpu.name.replace('NVIDIA GeForce ', '') }}</div>
         <div class="bar"><span :style="{ width: vramPct + '%' }"></span></div>
@@ -207,6 +209,14 @@ const setupNeeded = computed(() => {
   margin-left: auto;
   font-size: 11px;
   color: var(--ink-3);
+}
+.model {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .gpu {
   font-size: 12px;

@@ -23,6 +23,7 @@ interface GenResult {
   wall_ms: number
   rtf: number
   seed: number
+  model?: string // display label of the model that rendered it
   file_path?: string
   playground_url: string
   peaks: number[]
@@ -193,7 +194,7 @@ onBeforeUnmount(() => cancelAnimationFrame(raf))
         <div class="who">
           <div class="names">{{ voices.map(([, n]) => n).join(' · ') || 'Orbiq' }}</div>
           <div class="sub">
-            Drama-3 · local GPU
+            {{ res?.model ?? 'Orbiq' }} · local GPU
             <template v-if="res && speed"> · {{ speed.toFixed(1) }}× realtime</template>
           </div>
         </div>

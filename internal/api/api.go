@@ -19,6 +19,7 @@ import (
 	"github.com/OrbiqLabs/orbiq-mcp/internal/app"
 	"github.com/OrbiqLabs/orbiq-mcp/internal/config"
 	"github.com/OrbiqLabs/orbiq-mcp/internal/engine"
+	"github.com/OrbiqLabs/orbiq-mcp/internal/models"
 	"github.com/OrbiqLabs/orbiq-mcp/internal/store"
 	"github.com/OrbiqLabs/orbiq-mcp/internal/synth"
 )
@@ -168,6 +169,7 @@ func (s *Server) engineLogs(w http.ResponseWriter, r *http.Request) {
 
 // configView is the user-editable subset.
 type configView struct {
+	Model      *string `json:"model,omitempty"`
 	ModelDir   *string `json:"model_dir,omitempty"`
 	EngineDir  *string `json:"engine_dir,omitempty"`
 	EngineURL  *string `json:"engine_url,omitempty"`
@@ -192,12 +194,17 @@ func (s *Server) patchConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, errors.New("output_mode must be files, resources or both"))
 		return
 	}
-	c, err := s.A.Cfg.Update(func(c *config.Config) {
+	if v.Model != nil && !models.Known(strings.TrimSpace(*v.Model)) {
+		writeErr(w, 400, errors.New("unknown model "+*v.Model))
+		return
+	}
+	_, err := s.A.Cfg.Update(func(c *config.Config) {
 		set := func(dst *string, src *string) {
 			if src != nil {
 				*dst = strings.TrimSpace(*src)
 			}
 		}
+		set(&c.Model, v.Model) // a model change clears repo, quant and model_dir
 		set(&c.ModelDir, v.ModelDir)
 		set(&c.EngineDir, v.EngineDir)
 		set(&c.EngineURL, v.EngineURL)
@@ -217,7 +224,7 @@ func (s *Server) patchConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err)
 		return
 	}
-	writeJSON(w, 200, c)
+	writeJSON(w, 200, s.A.Cfg.Get())
 }
 
 func validMode(m string) bool { return m == "files" || m == "resources" || m == "both" }

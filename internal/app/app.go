@@ -13,6 +13,7 @@ import (
 	"github.com/OrbiqLabs/orbiq-mcp/internal/config"
 	"github.com/OrbiqLabs/orbiq-mcp/internal/engine"
 	"github.com/OrbiqLabs/orbiq-mcp/internal/events"
+	"github.com/OrbiqLabs/orbiq-mcp/internal/models"
 	"github.com/OrbiqLabs/orbiq-mcp/internal/store"
 	"github.com/OrbiqLabs/orbiq-mcp/internal/synth"
 	"github.com/OrbiqLabs/orbiq-mcp/internal/wav"
@@ -61,6 +62,7 @@ func New() (*App, error) {
 	}
 	a.Sup = engine.NewSupervisor(func(st engine.Status) { a.Bus.Publish("engine", st) })
 	a.Synth = synth.NewService(a.Voices, a.History, a.Sup, a.Bus)
+	a.Synth.Model = func() string { c := cfg.Get(); return c.Model + ":" + c.Quant }
 	return a, nil
 }
 
@@ -99,26 +101,29 @@ func (a *App) EngineDir() string {
 
 // Readiness summarises what is installed.
 type Readiness struct {
-	External     bool   `json:"external"`
-	EngineDir    string `json:"engine_dir"`
-	EngineOK     bool   `json:"engine_ok"`
-	ModelDir     string `json:"model_dir"`
-	ModelOK      bool   `json:"model_ok"`
-	VoiceCount   int    `json:"voice_count"`
-	Quant        string `json:"quant"`
-	DataDir      string `json:"data_dir"`
-	OutputDir    string `json:"output_dir"`
-	ListenAddr   string `json:"listen"`
-	AppVersion   string `json:"version"`
-	QueueLength  int    `json:"queue_length"`
-	HistoryCount int    `json:"history_count"`
-	Executable   string `json:"executable"` // for MCP client config snippets
+	External     bool          `json:"external"`
+	EngineDir    string        `json:"engine_dir"`
+	EngineOK     bool          `json:"engine_ok"`
+	ModelDir     string        `json:"model_dir"`
+	ModelOK      bool          `json:"model_ok"`
+	Model        models.Spec   `json:"model"`  // configured model (name, vendor, capabilities)
+	Models       []models.Spec `json:"models"` // catalog of installable models
+	VoiceCount   int           `json:"voice_count"`
+	Quant        string        `json:"quant"`
+	DataDir      string        `json:"data_dir"`
+	OutputDir    string        `json:"output_dir"`
+	ListenAddr   string        `json:"listen"`
+	AppVersion   string        `json:"version"`
+	QueueLength  int           `json:"queue_length"`
+	HistoryCount int           `json:"history_count"`
+	Executable   string        `json:"executable"` // for MCP client config snippets
 }
 
 func (a *App) Readiness() Readiness {
 	c := a.Cfg.Get()
 	ed := a.EngineDir()
 	md := a.Cfg.ModelDir()
+	spec := models.Get(c.Model)
 	_, total := a.History.List("", 0, 0)
 	exe, _ := os.Executable()
 	return Readiness{
@@ -127,7 +132,9 @@ func (a *App) Readiness() Readiness {
 		EngineDir:    ed,
 		EngineOK:     ed != "",
 		ModelDir:     md,
-		ModelOK:      engine.ModelReady(md, c.Quant),
+		ModelOK:      spec.Ready(md, c.Quant),
+		Model:        spec,
+		Models:       models.All(),
 		VoiceCount:   a.Voices.Count(),
 		Quant:        c.Quant,
 		DataDir:      a.Cfg.DataDir(),
@@ -238,7 +245,7 @@ func (a *App) setupSteps(ctx context.Context) error {
 		}
 		a.updateSetup(func(s *SetupState) { s.File = "orbiq-engine " + tag })
 	}
-	if c.EngineURL == "" && !engine.ModelReady(a.Cfg.ModelDir(), c.Quant) {
+	if c.EngineURL == "" && !models.Get(c.Model).Ready(a.Cfg.ModelDir(), c.Quant) {
 		var last time.Time
 		var lastDone int64
 		var lastFile string

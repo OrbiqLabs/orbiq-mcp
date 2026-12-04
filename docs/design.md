@@ -1,6 +1,8 @@
 # orbiq-mcp: design
 
-A local "ElevenLabs v4" for Orbiq Engine: one Go binary that ships an MCP server, an MCP App (inline UI in chat hosts) and a web playground, all driving a locally supervised `orbiq-server` (Drama-3, OQ2_M).
+A local "ElevenLabs v4" for Orbiq Engine: one Go binary that ships an MCP server, an MCP App (inline UI in chat hosts) and a web playground, all driving a locally supervised `orbiq-server`.
+
+Model-agnostic by design: everything model-specific (name, vendor, HF repo, file layout, quants, sample rate, capabilities such as `audio_tags` / `voice_clone` / `dialogue`) lives in the catalog in `internal/models`. Config selects a catalog id (`model`, default `drama-3`); status exposes the spec and the full catalog, the UI and MCP tools read names and capabilities from it, and history items record `<model>:<quant>`. Drama-3 (OQ2_M) is the first entry.
 
 ## Goals
 

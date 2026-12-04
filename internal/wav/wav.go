@@ -13,7 +13,7 @@ import (
 	"math"
 )
 
-// EngineRate is the native sample rate of the Drama-3 DAC codec.
+// EngineRate is the sample rate orbiq-engine produces and expects for reference audio.
 const EngineRate = 44100
 
 // Audio is mono float32 PCM in [-1, 1].

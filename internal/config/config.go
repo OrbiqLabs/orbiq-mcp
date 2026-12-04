@@ -8,13 +8,13 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
+
+	"github.com/OrbiqLabs/orbiq-mcp/internal/models"
 )
 
 const (
 	DefaultListen     = "127.0.0.1:7788"
 	DefaultEnginePort = 7789
-	DefaultModelRepo  = "OrbiqProject/drama-3-OMOE"
-	DefaultQuant      = "OQ2_M"
 	DefaultEngineRepo = "OrbiqLabs/orbiq-engine"
 )
 
@@ -25,9 +25,10 @@ type Config struct {
 	EngineURL  string `json:"engine_url"`  // use an existing orbiq-server instead of supervising one
 	EngineDir  string `json:"engine_dir"`  // directory holding bin/orbiq-server (empty = managed download)
 	EngineTag  string `json:"engine_tag"`  // release tag of the managed engine ("" = latest)
-	ModelDir   string `json:"model_dir"`   // model bundle directory (empty = <data>/models/drama-3-OMOE)
-	ModelRepo  string `json:"model_repo"`
-	Quant      string `json:"quant"`
+	Model      string `json:"model"`       // catalog id (internal/models); empty = models.Default
+	ModelDir   string `json:"model_dir"`   // model bundle directory (empty = <data>/models/<model dir>)
+	ModelRepo  string `json:"model_repo"`  // Hugging Face repo override (empty = the model's own)
+	Quant      string `json:"quant"`       // empty = the model's default quant
 	CUDADevice int    `json:"cuda_device"`
 	VRAMBudget int    `json:"vram_budget_mb"` // 0 = engine auto
 	OutputDir  string `json:"output_dir"`     // where MCP text_to_speech saves files
@@ -63,8 +64,7 @@ func defaults(data string) Config {
 	return Config{
 		Listen:     DefaultListen,
 		EnginePort: DefaultEnginePort,
-		ModelRepo:  DefaultModelRepo,
-		Quant:      DefaultQuant,
+		Model:      models.Default,
 		OutputDir:  out,
 		OutputMode: "files",
 		AutoStart:  true,
@@ -92,6 +92,7 @@ func Load() (*Store, error) {
 	env("ORBIQ_URL", &s.cfg.EngineURL)
 	env("ORBIQ_ENGINE_DIR", &s.cfg.EngineDir)
 	env("ORBIQ_MODEL_DIR", &s.cfg.ModelDir)
+	env("ORBIQ_MODEL", &s.cfg.Model)
 	env("ORBIQ_QUANT", &s.cfg.Quant)
 	env("ORBIQ_MCP_BASE_PATH", &s.cfg.OutputDir)
 	env("ORBIQ_MCP_OUTPUT_MODE", &s.cfg.OutputMode)
@@ -101,11 +102,27 @@ func Load() (*Store, error) {
 	return s, nil
 }
 
+// Get returns the effective configuration: model, repo and quant are resolved
+// against the model catalog, so callers never see empty values for them.
 func (s *Store) Get() Config {
 	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.cfg
+	c := s.cfg
+	s.mu.RUnlock()
+	if !models.Known(c.Model) {
+		c.Model = models.Default
+	}
+	spec := models.Get(c.Model)
+	if c.ModelRepo == "" {
+		c.ModelRepo = spec.Repo
+	}
+	if c.Quant == "" {
+		c.Quant = spec.DefaultQuant
+	}
+	return c
 }
+
+// Spec is the catalog entry of the configured model.
+func (s *Store) Spec() models.Spec { return models.Get(s.Get().Model) }
 
 func (s *Store) DataDir() string { return s.data }
 
@@ -113,7 +130,12 @@ func (s *Store) DataDir() string { return s.data }
 func (s *Store) Update(fn func(*Config)) (Config, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	prev := s.cfg.Model
 	fn(&s.cfg)
+	if s.cfg.Model != prev {
+		// Repo, quant and directory belong to the previous model.
+		s.cfg.ModelRepo, s.cfg.Quant, s.cfg.ModelDir = "", "", ""
+	}
 	b, _ := json.MarshalIndent(s.cfg, "", "  ")
 	if err := os.WriteFile(s.path, b, 0o644); err != nil {
 		return s.cfg, err
@@ -127,7 +149,7 @@ func (s *Store) ModelDir() string {
 	if c.ModelDir != "" {
 		return c.ModelDir
 	}
-	return filepath.Join(s.data, "models", "drama-3-OMOE")
+	return filepath.Join(s.data, "models", s.Spec().DirName())
 }
 
 func (s *Store) Sub(parts ...string) string {

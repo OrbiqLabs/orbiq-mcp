@@ -11,6 +11,9 @@ const r = computed(() => st.value?.readiness)
 const setup = computed(() => st.value?.setup)
 const gpu = computed(() => st.value?.gpu)
 const state = computed(() => eng.value?.state ?? 'stopped')
+const model = computed(() => r.value?.model)
+const catalog = computed(() => r.value?.models ?? [])
+const downloadGB = computed(() => model.value?.quants.find((q) => q.id === r.value?.quant)?.gb ?? 0)
 const installed = computed(() => !!r.value && (r.value.external || (r.value.engine_ok && r.value.model_ok)))
 const busy = ref(false)
 
@@ -46,7 +49,7 @@ async function act(fn: () => Promise<unknown>) {
 // setup progress
 const PHASES = [
   { id: 'engine', label: 'Engine runtime', hint: 'orbiq-server + CUDA kernels from GitHub' },
-  { id: 'model', label: 'Drama-3 model', hint: 'weights for the selected quant from Hugging Face' },
+  { id: 'model', label: 'Model weights', hint: 'the selected model and quant from Hugging Face' },
   { id: 'voices', label: 'Sample voices', hint: 'five multilingual presets' },
   { id: 'starting', label: 'Warm up', hint: 'load into VRAM' },
 ]
@@ -96,6 +99,7 @@ async function saveCfg() {
   const c = cfg.value
   await act(async () => {
     cfg.value = await api.patchConfig({
+      model: c.model,
       model_dir: c.model_dir,
       output_dir: c.output_dir,
       output_mode: c.output_mode,
@@ -141,7 +145,7 @@ onBeforeUnmount(() => clearInterval(logTimer))
     <div class="col">
       <header class="head">
         <h1 class="page-title">Engine</h1>
-        <p class="muted sub">The Drama-3 runtime on your GPU, managed by the orbiq-mcp daemon.</p>
+        <p class="muted sub">orbiq-engine on your GPU, managed by the orbiq-mcp daemon.</p>
       </header>
 
       <!-- status -->
@@ -172,7 +176,7 @@ onBeforeUnmount(() => clearInterval(logTimer))
         <div class="stats">
           <div class="stat">
             <span class="eyebrow">Model</span>
-            <strong>Drama-3 · {{ r?.quant }}</strong>
+            <strong :title="model ? `${model.vendor} ${model.name} · ${model.params}` : ''">{{ model?.name ?? '—' }} · {{ r?.quant }}</strong>
             <span class="muted small">tier {{ TIERS[eng?.health?.active_tier ?? 0] ?? '—' }} · {{ eng?.health?.tensor_count ?? '—' }} tensors</span>
           </div>
           <div class="stat">
@@ -199,7 +203,8 @@ onBeforeUnmount(() => clearInterval(logTimer))
           <div>
             <h2 class="serif">Set up Orbiq</h2>
             <p class="muted small">
-              Downloads about 12 GB once (engine, {{ r?.quant ?? 'OQ2_M' }} weights, codec) into <code>{{ r?.data_dir }}</code>. Resumable and checksum-verified.
+              Downloads<template v-if="downloadGB"> about {{ downloadGB }} GB</template> once (engine, {{ model?.name ?? 'model' }} {{ r?.quant }} weights) into
+              <code>{{ r?.data_dir }}</code>. Resumable and checksum-verified.
             </p>
           </div>
           <button v-if="!setup?.running" class="btn dark" :disabled="busy" @click="act(api.setup)"><Icon name="download" :size="15" /> {{ setup?.error ? 'Retry' : 'Start setup' }}</button>
@@ -264,8 +269,15 @@ onBeforeUnmount(() => clearInterval(logTimer))
         </div>
         <div class="cfg" @input="dirty = true">
           <label class="field">
+            <span class="label">Model</span>
+            <select v-model="cfg.model" class="input" @change="dirty = true">
+              <option v-for="m in catalog" :key="m.id" :value="m.id">{{ m.name }} — {{ m.vendor }} · {{ m.params }}</option>
+            </select>
+            <span class="hint">{{ catalog.find((m) => m.id === cfg?.model)?.summary }} Changing it resets the quant and directory; run setup to download.</span>
+          </label>
+          <label class="field">
             <span class="label">Model directory</span>
-            <input v-model="cfg.model_dir" class="input" placeholder="(managed: ~/.orbiq/models/drama-3-OMOE)" />
+            <input v-model="cfg.model_dir" class="input" placeholder="(managed under ~/.orbiq/models)" />
           </label>
           <label class="field">
             <span class="label">MCP output directory</span>

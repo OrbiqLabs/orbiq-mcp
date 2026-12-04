@@ -40,6 +40,7 @@ export interface HistoryItem {
   created_at: string
   kind: 'tts' | 'dialogue'
   source: string
+  model?: string // "<model id>:<quant>"
   segments: Segment[]
   params: SpeechParams
   duration: number
@@ -93,12 +94,35 @@ export interface GPU {
   utilization: number
 }
 
+export interface ModelQuant {
+  id: string
+  label: string
+  gb: number
+}
+
+/** A model family from the daemon's catalog (internal/models). */
+export interface ModelSpec {
+  id: string
+  name: string
+  vendor: string
+  summary: string
+  params: string
+  languages: string
+  features: string[]
+  sample_rate: number
+  repo: string
+  default_quant: string
+  quants: ModelQuant[]
+}
+
 export interface Readiness {
   external: boolean
   engine_dir: string
   engine_ok: boolean
   model_dir: string
   model_ok: boolean
+  model: ModelSpec
+  models: ModelSpec[]
   voice_count: number
   quant: string
   data_dir: string
@@ -123,6 +147,7 @@ export interface Config {
   engine_url: string
   engine_dir: string
   engine_tag: string
+  model: string
   model_dir: string
   model_repo: string
   quant: string

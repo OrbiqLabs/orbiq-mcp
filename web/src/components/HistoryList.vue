@@ -6,7 +6,7 @@ import VoiceOrb from './VoiceOrb.vue'
 import { api, type HistoryItem } from '../lib/api'
 import { fmtAgo, fmtTime } from '../lib/format'
 import { highlight } from '../lib/tags'
-import { play, store, toast, newBlock } from '../store'
+import { play, store, toast, newBlock, modelLabel } from '../store'
 import { useRouter } from 'vue-router'
 
 const props = withDefaults(defineProps<{ compact?: boolean; search?: string; highlightId?: string }>(), { compact: false, search: '' })
@@ -93,6 +93,7 @@ function reuse(it: HistoryItem) {
           <span class="tabular">{{ fmtTime(it.duration) }}</span>
           <span>·</span>
           <span>{{ fmtAgo(it.created_at) }}</span>
+          <span v-if="!compact && it.model" class="muted">· {{ modelLabel(it.model) }}</span>
           <span v-if="!compact && it.source !== 'playground'" class="chip src">{{ it.source.toUpperCase() }}</span>
           <span v-if="!compact" class="muted tabular">· seed {{ it.params.seed }}</span>
         </div>

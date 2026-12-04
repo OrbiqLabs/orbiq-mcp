@@ -1,4 +1,4 @@
-// Drama-3 audio-tag syntax: [free-form direction], [sound], <scope>…</scope>, <|speaker:N|>.
+// Audio-tag syntax shared by Orbiq models: [free-form direction], [sound], <scope>…</scope>, <|speaker:N|>.
 // highlight() returns HTML that keeps every source character in place, so it can sit under a
 // transparent <textarea> and line up glyph for glyph.
 

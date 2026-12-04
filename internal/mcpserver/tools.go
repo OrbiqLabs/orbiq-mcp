@@ -20,6 +20,7 @@ import (
 	"github.com/OrbiqLabs/orbiq-mcp/internal/api"
 	"github.com/OrbiqLabs/orbiq-mcp/internal/app"
 	"github.com/OrbiqLabs/orbiq-mcp/internal/engine"
+	"github.com/OrbiqLabs/orbiq-mcp/internal/models"
 	"github.com/OrbiqLabs/orbiq-mcp/internal/store"
 	"github.com/OrbiqLabs/orbiq-mcp/internal/synth"
 	"github.com/OrbiqLabs/orbiq-mcp/internal/wav"
@@ -31,9 +32,9 @@ const (
 	audioResource = "orbiq://history/"
 )
 
-const instructions = `Orbiq runs Fish Audio Drama-3 locally on the user's NVIDIA GPU: expressive text-to-speech and zero-shot voice cloning in 80+ languages, no cloud and no per-character cost.
+const instructions = `Orbiq runs open speech models locally on the user's NVIDIA GPU through orbiq-engine: expressive text-to-speech, multi-speaker dialogue and zero-shot voice cloning, with no cloud and no per-character cost. list_models says which model is loaded and what it supports.
 
-Writing for Drama-3 (same style as ElevenLabs v3/v4 audio tags):
+Writing for Orbiq models (same style as ElevenLabs v3/v4 audio tags):
 - Put free-form delivery directions in square brackets before the words they apply to: "[whispers] Keep it down.", "[excited] We did it!", "[barely holding it together, forcing a smile] I'm fine."
 - Non-verbal sounds go where they happen: [laughs], [sighs], [short pause], [clears throat], [shaky breath].
 - Scoped tags change only the enclosed words: <whisper>…</whisper>, <emphasis>…</emphasis>, <soft>…</soft>, <fast>…</fast>, <slow>…</slow>.
@@ -60,7 +61,7 @@ func appOnlyMeta() mcp.Meta {
 func New(b Backend, opt Options) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{
 		Name:       "orbiq",
-		Title:      "Orbiq — local Drama-3 TTS",
+		Title:      "Orbiq — local text-to-speech",
 		Version:    app.Version,
 		WebsiteURL: "https://github.com/OrbiqLabs/orbiq-mcp",
 	}, &mcp.ServerOptions{Instructions: instructions})
@@ -70,14 +71,14 @@ func New(b Backend, opt Options) *mcp.Server {
 	ttsTool := &mcp.Tool{
 		Name:  "text_to_speech",
 		Title: "Text to speech",
-		Description: `Convert text to speech with a voice from the library and save it as a WAV file. Supports Drama-3 audio tags ([excited], [whispers], [laughs], <whisper>…</whisper>). Give voice_name or voice_id (not both); defaults to the first voice. Runs on the local GPU.
+		Description: `Convert text to speech with a voice from the library and save it as a WAV file. Supports audio tags ([excited], [whispers], [laughs], <whisper>…</whisper>). Give voice_name or voice_id (not both); defaults to the first voice. Runs on the local GPU.
 
 ⚠️ Uses the user's GPU for roughly half the audio length. Returns the saved file path.`,
 		Annotations: &mcp.ToolAnnotations{Title: "Text to speech", OpenWorldHint: boolPtr(false), DestructiveHint: boolPtr(false)},
 	}
 	dialogueTool := &mcp.Tool{
-		Name:  "text_to_dialogue",
-		Title: "Text to dialogue",
+		Name:        "text_to_dialogue",
+		Title:       "Text to dialogue",
 		Description: `Generate a multi-speaker conversation: each input is one turn with its own voice. Turns are rendered in order and joined into one WAV with natural gaps. Audio tags work inside each turn.`,
 		Annotations: &mcp.ToolAnnotations{Title: "Text to dialogue", OpenWorldHint: boolPtr(false), DestructiveHint: boolPtr(false)},
 	}
@@ -101,15 +102,15 @@ func New(b Backend, opt Options) *mcp.Server {
 		Annotations: &mcp.ToolAnnotations{Title: "Get voice", ReadOnlyHint: true, OpenWorldHint: boolPtr(false)},
 	}, h.getVoice)
 	mcp.AddTool(s, &mcp.Tool{
-		Name:  "voice_clone",
-		Title: "Clone a voice",
+		Name:        "voice_clone",
+		Title:       "Clone a voice",
 		Description: `Create a new voice from a reference recording (zero-shot, no training). file_path must be a WAV of 5–15 s of clean speech (any sample rate, mono or stereo); ref_text must be the exact words spoken in it. The quality of the clone follows the quality of the reference.`,
 		Annotations: &mcp.ToolAnnotations{Title: "Clone a voice", OpenWorldHint: boolPtr(false), DestructiveHint: boolPtr(false)},
 	}, h.voiceClone)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_models",
 		Title:       "List models",
-		Description: "List the model served by the local engine (Drama-3 quantised recipe) with its memory tier and VRAM use.",
+		Description: "List the speech models orbiq can run, marking the one loaded on the local engine with its quant, capabilities, memory tier and VRAM use.",
 		Annotations: &mcp.ToolAnnotations{Title: "List models", ReadOnlyHint: true, OpenWorldHint: boolPtr(false)},
 	}, h.listModels)
 	mcp.AddTool(s, &mcp.Tool{
@@ -119,9 +120,9 @@ func New(b Backend, opt Options) *mcp.Server {
 		Annotations: &mcp.ToolAnnotations{Title: "Check engine status", ReadOnlyHint: true, OpenWorldHint: boolPtr(false)},
 	}, h.checkStatus)
 	mcp.AddTool(s, &mcp.Tool{
-		Name:  "setup_engine",
-		Title: "Set up engine",
-		Description: `Download whatever is missing (engine binaries from GitHub, the ~12 GB Drama-3 model from Hugging Face, sample voices) and start the engine. Returns immediately; poll check_status for progress. Only call this when check_status says something is missing and the user agrees to the download.`,
+		Name:        "setup_engine",
+		Title:       "Set up engine",
+		Description: `Download whatever is missing (engine binaries from GitHub, the configured model's weights from Hugging Face, sample voices) and start the engine. Returns immediately; poll check_status for progress. Only call this when check_status says something is missing and the user agrees to the download.`,
 		Annotations: &mcp.ToolAnnotations{Title: "Set up engine", OpenWorldHint: boolPtr(true), DestructiveHint: boolPtr(false), IdempotentHint: true},
 	}, h.setupEngine)
 	mcp.AddTool(s, &mcp.Tool{
@@ -319,6 +320,7 @@ type GenResult struct {
 	Playground string    `json:"playground_url"`
 	Peaks      []float32 `json:"peaks"`
 	Turns      []Turn    `json:"turns"`
+	Model      string    `json:"model,omitempty"` // display label of the model that rendered it
 }
 
 // Turn is one speaker block, for the player's transcript view.
@@ -336,7 +338,7 @@ func (h *handlers) finish(ctx context.Context, it store.Item, outDir string, pre
 	gr := GenResult{
 		HistoryID: it.ID, Kind: it.Kind, Duration: round(it.Duration, 2), WallMs: it.WallMs,
 		RTF: round(it.RTF, 2), Seed: it.Params.Seed, Playground: h.b.UIURL() + "/#/history?id=" + it.ID,
-		Peaks: it.Peaks,
+		Peaks: it.Peaks, Model: models.LabelOf(it.Model),
 	}
 	var texts []string
 	seen := map[string]bool{}
@@ -508,20 +510,38 @@ func (h *handlers) listModels(ctx context.Context, _ *mcp.CallToolRequest, _ Emp
 	if err != nil {
 		return errResult(err), nil, nil
 	}
-	m := map[string]any{
-		"model_id":    "drama-3-" + st.Readiness.Quant,
-		"name":        "Fish Audio Drama-3 (35.9B MoE) · " + st.Readiness.Quant,
-		"languages":   "80+ (best: English, Chinese, Japanese, Korean, Vietnamese, Spanish, French, German)",
-		"features":    []string{"audio tags", "zero-shot voice cloning", "multi-speaker dialogue"},
-		"engine":      st.Engine.State,
-		"sample_rate": wav.EngineRate,
+	r := st.Readiness
+	catalog := r.Models
+	if len(catalog) == 0 {
+		catalog = []models.Spec{r.Model}
 	}
-	if hl := st.Engine.Health; hl != nil {
-		m["tier"] = tierName(hl.ActiveTier)
-		m["vram_used_mib"] = hl.VRAMUsedBytes >> 20
-		m["vram_budget_mib"] = hl.VRAMBudgetBytes >> 20
+	var out []any
+	for _, spec := range catalog {
+		m := map[string]any{
+			"model_id":    spec.ID,
+			"name":        spec.Name,
+			"vendor":      spec.Vendor,
+			"summary":     spec.Summary,
+			"params":      spec.Params,
+			"languages":   spec.Languages,
+			"features":    spec.Features,
+			"sample_rate": spec.SampleRate,
+			"quants":      spec.Quants,
+			"active":      spec.ID == r.Model.ID,
+		}
+		if spec.ID == r.Model.ID {
+			m["quant"] = r.Quant
+			m["installed"] = r.ModelOK
+			m["engine"] = st.Engine.State
+			if hl := st.Engine.Health; hl != nil {
+				m["tier"] = tierName(hl.ActiveTier)
+				m["vram_used_mib"] = hl.VRAMUsedBytes >> 20
+				m["vram_budget_mib"] = hl.VRAMBudgetBytes >> 20
+			}
+		}
+		out = append(out, m)
 	}
-	return jsonResult(map[string]any{"models": []any{m}}), nil, nil
+	return jsonResult(map[string]any{"models": out}), nil, nil
 }
 
 func tierName(t int) string {
@@ -548,7 +568,7 @@ func (h *handlers) checkStatus(ctx context.Context, _ *mcp.CallToolRequest, _ Em
 		lines = append(lines, "Engine error: "+st.Engine.Error)
 	}
 	if !r.External {
-		lines = append(lines, fmt.Sprintf("Engine installed: %v · Model %s downloaded: %v", r.EngineOK, r.Quant, r.ModelOK))
+		lines = append(lines, fmt.Sprintf("Engine installed: %v · Model %s downloaded: %v", r.EngineOK, r.Model.Label(r.Quant), r.ModelOK))
 	}
 	if st.GPU != nil {
 		g := fmt.Sprintf("GPU: %s · %d/%d MiB used", st.GPU.Name, st.GPU.MemUsedMiB, st.GPU.MemTotalMiB)
@@ -568,7 +588,7 @@ func (h *handlers) checkStatus(ctx context.Context, _ *mcp.CallToolRequest, _ Em
 	}
 	lines = append(lines, fmt.Sprintf("Voices: %d · Queue: %d · Playground: %s", r.VoiceCount, r.QueueLength, h.b.UIURL()))
 	if !r.External && (!r.EngineOK || !r.ModelOK) && !st.Setup.Running {
-		lines = append(lines, "Next step: ask the user, then call setup_engine (downloads ~12 GB once).")
+		lines = append(lines, "Next step: ask the user, then call setup_engine (downloads "+sizeHint(r.Model, r.Quant)+" once).")
 	}
 	res := textResult(strings.Join(lines, "\n"))
 	res.StructuredContent = st
@@ -579,7 +599,20 @@ func (h *handlers) setupEngine(ctx context.Context, _ *mcp.CallToolRequest, _ Em
 	if err := h.b.Setup(ctx); err != nil {
 		return errResult(err), nil, nil
 	}
-	return textResult("Setup started. It downloads the engine (~7 MB), the Drama-3 model (~12 GB, resumable) and sample voices, then loads the model into VRAM. Progress: check_status, or open " + h.b.UIURL()), nil, nil
+	msg := "Setup started. It downloads the engine (~7 MB), the model weights and sample voices, then loads the model into VRAM. Progress: check_status, or open " + h.b.UIURL()
+	if st, err := h.b.Status(ctx); err == nil {
+		r := st.Readiness
+		msg = fmt.Sprintf("Setup started. It downloads the engine (~7 MB), %s (%s, resumable) and sample voices, then loads the model into VRAM. Progress: check_status, or open %s",
+			r.Model.Label(r.Quant), sizeHint(r.Model, r.Quant), h.b.UIURL())
+	}
+	return textResult(msg), nil, nil
+}
+
+func sizeHint(spec models.Spec, quant string) string {
+	if gb := spec.QuantGB(quant); gb > 0 {
+		return fmt.Sprintf("about %.0f GB", gb)
+	}
+	return "several GB"
 }
 
 func (h *handlers) getHistory(ctx context.Context, _ *mcp.CallToolRequest, in HistoryInput) (*mcp.CallToolResult, any, error) {

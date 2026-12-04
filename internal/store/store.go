@@ -215,8 +215,9 @@ type Segment struct {
 type Item struct {
 	ID        string              `json:"id"`
 	CreatedAt time.Time           `json:"created_at"`
-	Kind      string              `json:"kind"`   // tts | dialogue
-	Source    string              `json:"source"` // playground | mcp | api
+	Kind      string              `json:"kind"`            // tts | dialogue
+	Source    string              `json:"source"`          // playground | mcp | api
+	Model     string              `json:"model,omitempty"` // "<model id>:<quant>" that rendered it
 	Segments  []Segment           `json:"segments"`
 	Params    engine.SpeechParams `json:"params"`
 	Duration  float64             `json:"duration"`

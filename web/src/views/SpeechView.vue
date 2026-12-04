@@ -5,7 +5,7 @@ import SpeakerBlock from '../components/SpeakerBlock.vue'
 import TagMenu from '../components/TagMenu.vue'
 import Slider from '../components/Slider.vue'
 import HistoryList from '../components/HistoryList.vue'
-import { store, generate, cancelGenerate, newBlock, voiceById } from '../store'
+import { store, generate, cancelGenerate, newBlock, voiceById, currentModel, modelName } from '../store'
 import { DEFAULT_PARAMS } from '../lib/api'
 import { TIERS } from '../lib/format'
 
@@ -19,6 +19,12 @@ const ready = computed(() => engineState.value === 'ready' || engineState.value 
 const r = computed(() => store.status?.readiness)
 const setupNeeded = computed(() => r.value && !r.value.external && (!r.value.engine_ok || !r.value.model_ok))
 const tier = computed(() => TIERS[store.status?.engine.health?.active_tier ?? 0])
+const model = computed(() => currentModel())
+/** Capability check against the loaded model; permissive until status arrives. */
+function has(feature: string) {
+  const f = model.value?.features
+  return !f || f.includes(feature)
+}
 const job = computed(() => store.job)
 const jobPct = computed(() => (job.value && job.value.total ? (job.value.done / job.value.total) * 100 : 4))
 const genLabel = computed(() => {
@@ -95,7 +101,9 @@ function useExample(i: number) {
       <header class="ehead">
         <div>
           <h1 class="page-title">Text to Speech</h1>
-          <p class="muted sub">Drama-3 on your GPU. Use tags like <span class="tk-dir">[excited]</span> or <span class="tk-scope">&lt;whisper&gt;</span> to direct the delivery.</p>
+          <p class="muted sub">
+            Runs on your GPU<template v-if="has('audio_tags')">. Use tags like <span class="tk-dir">[excited]</span> or <span class="tk-scope">&lt;whisper&gt;</span> to direct the delivery</template>.
+          </p>
         </div>
       </header>
 
@@ -103,14 +111,14 @@ function useExample(i: number) {
         <Icon name="download" :size="18" />
         <div>
           <strong>Finish setting up Orbiq</strong>
-          <span>Download the engine and the Drama-3 model to start generating.</span>
+          <span>Download the engine and {{ modelName() }} to start generating.</span>
         </div>
         <Icon name="chevronRight" :size="16" class="go" />
       </RouterLink>
       <div v-else-if="engineState === 'starting'" class="banner soft">
         <span class="dot starting"></span>
         <div>
-          <strong>Loading Drama-3 into VRAM…</strong>
+          <strong>Loading {{ modelName() }} into VRAM…</strong>
           <span>You can write while it warms up; the first load takes a minute or two.</span>
         </div>
       </div>
@@ -147,8 +155,8 @@ function useExample(i: number) {
       </div>
 
       <footer class="efoot">
-        <TagMenu />
-        <button class="btn sm" title="Add another speaker (dialogue)" @click="addSpeaker"><Icon name="plus" :size="15" /> Add speaker</button>
+        <TagMenu v-if="has('audio_tags')" />
+        <button v-if="has('dialogue')" class="btn sm" title="Add another speaker (dialogue)" @click="addSpeaker"><Icon name="plus" :size="15" /> Add speaker</button>
         <span class="grow"></span>
         <span class="count tabular" :class="{ over: chars > MAX }">{{ chars.toLocaleString() }} / {{ MAX.toLocaleString() }}</span>
         <button v-if="store.generating" class="icon-btn" title="Cancel" @click="cancelGenerate"><Icon name="x" /></button>
@@ -176,9 +184,13 @@ function useExample(i: number) {
         <div class="model">
           <span class="model-orb"></span>
           <div class="model-main">
-            <div class="model-name">Drama-3 <span class="muted">OMOE</span></div>
+            <div class="model-name">
+              {{ model?.name ?? 'Model' }} <span v-if="model?.vendor" class="muted">{{ model.vendor }}</span>
+            </div>
             <div class="model-sub muted">
-              {{ r?.quant ?? 'OQ2_M' }}<template v-if="tier"> · tier {{ tier }}</template> · 44.1 kHz · multilingual
+              <template v-if="r?.quant">{{ r.quant }}</template><template v-if="tier"> · tier {{ tier }}</template
+              ><template v-if="model?.sample_rate"> · {{ (model.sample_rate / 1000).toFixed(1) }} kHz</template
+              ><template v-if="model?.params"> · {{ model.params }}</template>
             </div>
           </div>
         </div>

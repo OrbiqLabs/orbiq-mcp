@@ -1,4 +1,4 @@
-// Command orbiq-mcp: local Drama-3 text-to-speech as an MCP server, MCP App and web playground.
+// Command orbiq-mcp: local text-to-speech (orbiq-engine models) as an MCP server, MCP App and web playground.
 //
 //	orbiq-mcp            MCP over stdio (for Claude Desktop, Cursor, ...); starts the daemon if needed
 //	orbiq-mcp serve      run the daemon: playground UI, REST API, MCP over HTTP at /mcp
@@ -73,7 +73,9 @@ Environment:
   ORBIQ_HOME             data directory (default ~/.orbiq)
   ORBIQ_LISTEN           daemon address (default 127.0.0.1:7788)
   ORBIQ_URL              use an existing orbiq-server instead of a managed one
-  ORBIQ_MODEL_DIR        existing drama-3-OMOE bundle directory
+  ORBIQ_MODEL            model id from the catalog (default drama-3)
+  ORBIQ_QUANT            model quant (default: the model's own)
+  ORBIQ_MODEL_DIR        existing model bundle directory
   ORBIQ_ENGINE_DIR       existing engine directory (contains bin/orbiq-server)
   ORBIQ_MCP_BASE_PATH    where generated files are saved (default ~/Desktop)
   ORBIQ_MCP_OUTPUT_MODE  files | resources | both (default files)

@@ -1,6 +1,6 @@
 # orbiq-mcp
 
-Local text-to-speech for Claude and other MCP clients, running **Drama-3** on your own NVIDIA GPU.
+Local text-to-speech for Claude and other MCP clients, running open speech models on your own NVIDIA GPU through [orbiq-engine](https://github.com/OrbiqLabs/orbiq-engine). Models come from a small built-in catalog, and the first one is Fish Audio **Drama-3**.
 It is one Go binary that bundles three things:
 
 - an **MCP server** (stdio and Streamable HTTP) whose tools follow the conventions of ElevenLabs' MCP server: `text_to_speech`, `text_to_dialogue`, `search_voices`, `voice_clone`, …;
@@ -20,7 +20,7 @@ Nothing leaves your machine. Neither the playground nor the MCP server needs an 
 
    The setup does three things:
    - it downloads the [orbiq-engine](https://github.com/OrbiqLabs/orbiq-engine) runtime;
-   - it downloads the Drama-3 `OQ2_M` weights and codec (about 12 GB, one time, resumable and checksum-verified);
+   - it downloads the configured model (by default Drama-3 `OQ2_M`, about 12 GB, one time, resumable and checksum-verified);
    - it installs five sample voices (EN, VI, ES, ZH, JA).
 
    You can also skip this step and use **Engine → Start setup** in the playground.
@@ -30,7 +30,7 @@ Nothing leaves your machine. Neither the playground nor the MCP server needs an 
    orbiq-mcp serve --open
    ```
 
-Requirements: an NVIDIA GPU with 6 GB or more VRAM and a recent driver. The engine picks a memory tier (S/M/H) to fit the GPU. Windows x64 and Linux x64 are supported.
+Requirements: an NVIDIA GPU and a recent driver; Drama-3 needs 6 GB or more VRAM. The engine picks a memory tier (S/M/H) to fit the GPU. Windows x64 and Linux x64 are supported.
 
 ## Use it from Claude
 
@@ -66,7 +66,7 @@ Try asking:
 | `text_to_dialogue` | Multi-speaker dialogue from `inputs: [{text, voice_name}]`, rendered turn by turn and joined. |
 | `search_voices` / `get_voice` | Browse the local voice library. |
 | `voice_clone` | Create a voice from a WAV file (2–30 s; 8–15 s works best) plus its exact transcript. |
-| `list_models` | The model, quant and memory tier. |
+| `list_models` | The model catalog, with the loaded model's quant, capabilities and memory tier. |
 | `check_status` | Engine, GPU, setup progress and the playground URL. |
 | `setup_engine` | Download the engine and model when they are missing. |
 | `get_history` | Recent generations. |
@@ -76,7 +76,7 @@ Sampling options (`temperature`, `top_p`, `top_k`, `repetition_penalty`, `seed`)
 
 ## Audio tags
 
-Drama-3 follows direction written inline, the same way ElevenLabs v3 does:
+Models with the `audio_tags` capability (Drama-3 among them) follow direction written inline, the same way ElevenLabs v3 does. The playground hides tags and **Add speaker** when the loaded model lacks those capabilities.
 
 | Syntax | Example | Effect |
 | --- | --- | --- |
@@ -94,10 +94,11 @@ Settings live in `~/.orbiq/config.json` and can be changed on the Engine page. E
 | --- | --- | --- |
 | `ORBIQ_HOME` | `~/.orbiq` | data directory (engine, model, voices, history) |
 | `ORBIQ_LISTEN` | `127.0.0.1:7788` | daemon address (playground, `/api`, `/mcp`) |
-| `ORBIQ_MODEL_DIR` | `<home>/models/drama-3-OMOE` | use an existing model bundle |
+| `ORBIQ_MODEL` | `drama-3` | model id from the catalog (`internal/models`) |
+| `ORBIQ_MODEL_DIR` | `<home>/models/<model>` | use an existing model bundle |
 | `ORBIQ_ENGINE_DIR` | managed | use an existing engine build (`bin/orbiq-server`) |
 | `ORBIQ_URL` | — | attach to an orbiq-server you run yourself |
-| `ORBIQ_QUANT` | `OQ2_M` | model quant |
+| `ORBIQ_QUANT` | the model's default | model quant |
 | `ORBIQ_MCP_BASE_PATH` | `~/Desktop` | where MCP tools save WAV files |
 | `ORBIQ_MCP_OUTPUT_MODE` | `files` | `files`, `resources` (inline audio) or `both` |
 
@@ -116,6 +117,7 @@ Claude ──stdio──▶ orbiq-mcp (stdio) ──HTTP──▶ orbiq-mcp serv
 - Long text is split at sentence boundaries, and a leading `[direction]` is carried into each later chunk. Chunks are joined with short raised-cosine crossfades.
 - The engine keeps only the most recently used reference voice encoded. Dialogue turns are therefore rendered grouped by voice, starting with the voice that is already warm, and put back in script order afterwards. This keeps voice switches, and their prefill cost, to a minimum.
 - Generated audio is 44.1 kHz mono WAV.
+- Adding a model means adding one entry to `internal/models`: its name, vendor, Hugging Face repo, file layout, quants and capabilities. The daemon, MCP tools, playground and player read everything model-specific from there, and each history item records the model that rendered it.
 
 More detail is in [`docs/design.md`](docs/design.md).
 
@@ -137,4 +139,4 @@ For UI development, run `npm run dev` in `web/` with a daemon on `:7788`. Vite p
 
 ## License
 
-Apache-2.0. The Drama-3 weights are distributed under their own license; see the model repository.
+Apache-2.0. Model weights are distributed under their own licenses; see each model's repository.

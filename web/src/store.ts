@@ -7,6 +7,7 @@ import {
   DEFAULT_PARAMS,
   type HistoryItem,
   type JobUpdate,
+  type ModelSpec,
   type SpeechParams,
   type Status,
   type Voice,
@@ -101,6 +102,24 @@ export function toast(text: string, kind: Toast['kind'] = 'info', ms = 4200) {
 export function dismissToast(id: number) {
   const i = store.toasts.findIndex((t) => t.id === id)
   if (i >= 0) store.toasts.splice(i, 1)
+}
+
+/** The configured model's catalog entry (null until the first status arrives). */
+export function currentModel(): ModelSpec | null {
+  return store.status?.readiness.model ?? null
+}
+
+/** Display name of the configured model, e.g. "Drama-3"; generic until status loads. */
+export function modelName(): string {
+  return currentModel()?.name ?? 'the model'
+}
+
+/** "Name · QUANT" for a history item's "<id>:<quant>" reference, falling back to the raw ref. */
+export function modelLabel(ref?: string): string {
+  if (!ref) return ''
+  const [id, quant] = ref.split(':')
+  const spec = store.status?.readiness.models?.find((m) => m.id === id)
+  return spec ? (quant ? `${spec.name} · ${quant}` : spec.name) : ref
 }
 
 export function voiceById(id: string): Voice | undefined {

@@ -65,11 +65,20 @@ type Service struct {
 	History *store.History
 	Sup     *engine.Supervisor
 	Bus     *events.Bus
+	// Model reports the "<model id>:<quant>" in use; recorded on every history item.
+	Model func() string
 
 	queue   chan *job
 	mu      sync.Mutex
 	pending []string
 	warm    string // voice whose reference the engine encoded last
+}
+
+func (s *Service) modelID() string {
+	if s.Model == nil {
+		return ""
+	}
+	return s.Model()
 }
 
 func (s *Service) warmVoice() string {
@@ -309,6 +318,7 @@ func (s *Service) run(j *job) (store.Item, error) {
 	item := store.Item{
 		Kind:     kind,
 		Source:   src,
+		Model:    s.modelID(),
 		Segments: segs,
 		Params:   j.req.Params,
 		Duration: out.Duration(),

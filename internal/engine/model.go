@@ -55,31 +55,28 @@ func fetchManifest(ctx context.Context, repo string) (*Manifest, []byte, error) 
 	return &m, raw, json.Unmarshal(raw, &m)
 }
 
-// ModelFiles lists the shared companions plus the chosen quant's .omoe, smallest first.
+// ModelFiles lists the shared companions plus the chosen quant's weights, smallest first.
+// Weights that belong to other quants are skipped.
 func (m *Manifest) ModelFiles(quant string) ([]ModelFile, error) {
 	q, ok := m.Quants[quant]
 	if !ok {
 		return nil, fmt.Errorf("quant %s not in model manifest", quant)
 	}
+	other := map[string]bool{}
+	for id, oq := range m.Quants {
+		if id != quant {
+			other[oq.File] = true
+		}
+	}
 	var out []ModelFile
 	for name, f := range m.Files {
-		if filepath.Ext(name) == ".omoe" && name != q.File {
+		if other[name] && name != q.File {
 			continue
 		}
 		out = append(out, ModelFile{Name: name, Bytes: f.Bytes, SHA256: f.SHA256})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Bytes < out[j].Bytes })
 	return out, nil
-}
-
-// ModelReady reports whether dir holds the quant's .omoe plus codec and tokenizer.
-func ModelReady(dir, quant string) bool {
-	for _, f := range []string{"drama-3-" + quant + ".omoe", "codec.pth", "tokenizer.json", "config.json"} {
-		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
-			return false
-		}
-	}
-	return true
 }
 
 // FileProgress reports per-file progress during InstallModel.
