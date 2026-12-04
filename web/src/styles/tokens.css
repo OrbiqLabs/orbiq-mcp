@@ -1,0 +1,210 @@
+/* Orbiq design tokens — avocado mesh, matte grain, quiet type. Shared by the playground and the MCP App player. */
+
+:root {
+  --font-sans: 'Be Vietnam Pro', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-serif: 'Newsreader', ui-serif, Georgia, 'Times New Roman', serif;
+  --font-mono: ui-monospace, 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
+
+  /* avocado scale */
+  --av-950: #161d08;
+  --av-900: #24300e;
+  --av-800: #314214;
+  --av-700: #3f5719;
+  --av-600: #52731f;
+  --av-500: #6a9029;
+  --av-400: #8db04a;
+  --av-300: #b7cf7a;
+  --av-200: #d6e4a8;
+  --av-100: #e8efcb;
+  --av-50: #f3f6e4;
+  --pit: #8b5d36;
+  --cream: #f5eed6;
+  --apricot: #efc99a;
+
+  --bg: #eceee0;
+  --ink: #1b2012;
+  --ink-2: #4a523c;
+  --ink-3: #7b836c;
+  --ink-4: #a5ab97;
+  --line: rgb(38 50 18 / 0.1);
+  --line-strong: rgb(38 50 18 / 0.18);
+  --surface: rgb(251 251 244 / 0.7);
+  --surface-2: rgb(255 255 250 / 0.86);
+  --surface-sunk: rgb(232 236 214 / 0.55);
+  --surface-solid: #fafaf3;
+  --primary: var(--av-600);
+  --primary-ink: #fbfcf4;
+  --accent-soft: var(--av-100);
+  --btn-dark: #1c2213;
+  --btn-dark-ink: #f4f6e8;
+  --danger: #b5462f;
+  --ok: #4f8a2b;
+  --warn: #b8862a;
+  --shadow-sm: 0 1px 2px rgb(30 40 10 / 0.06), 0 1px 1px rgb(30 40 10 / 0.04);
+  --shadow-md: 0 8px 24px -10px rgb(30 40 10 / 0.22), 0 2px 6px rgb(30 40 10 / 0.06);
+  --shadow-lg: 0 28px 60px -24px rgb(30 40 10 / 0.35), 0 6px 18px rgb(30 40 10 / 0.08);
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
+
+  /* tag highlight colours */
+  --tag-dir-bg: rgb(106 144 41 / 0.16);
+  --tag-dir-ink: #3f5719;
+  --tag-sfx-bg: rgb(239 201 154 / 0.45);
+  --tag-sfx-ink: #7a4b22;
+  --tag-scope-bg: rgb(112 120 190 / 0.14);
+  --tag-scope-ink: #4a4f8f;
+  --tag-spk-bg: rgb(139 93 54 / 0.14);
+  --tag-spk-ink: #6d4626;
+
+  /* fractal grain tiles (alpha-only noise, so they tint whatever is underneath) */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n' x='0' y='0'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.78' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .1 0 0 0 0 .13 0 0 0 0 .05 0 0 0 .62 -.12'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --grain-fine: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n' x='0' y='0'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .1 0 0 0 0 .12 0 0 0 0 .05 0 0 0 .34 -.08'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+
+  --mesh:
+    radial-gradient(62% 52% at 8% 4%, rgb(206 225 146 / 0.95) 0%, transparent 62%),
+    radial-gradient(48% 44% at 92% 6%, rgb(245 232 196 / 0.95) 0%, transparent 64%),
+    radial-gradient(58% 56% at 86% 94%, rgb(176 204 112 / 0.75) 0%, transparent 62%),
+    radial-gradient(46% 42% at 14% 96%, rgb(236 228 190 / 0.9) 0%, transparent 62%),
+    radial-gradient(38% 34% at 52% 48%, rgb(240 244 222 / 0.7) 0%, transparent 70%);
+
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --bg: #11150b;
+  --ink: #eaeedb;
+  --ink-2: #b8bfa4;
+  --ink-3: #868d74;
+  --ink-4: #5d644d;
+  --line: rgb(220 235 180 / 0.08);
+  --line-strong: rgb(220 235 180 / 0.15);
+  --surface: rgb(30 37 20 / 0.66);
+  --surface-2: rgb(36 44 24 / 0.86);
+  --surface-sunk: rgb(14 18 8 / 0.5);
+  --surface-solid: #1b2112;
+  --primary: var(--av-400);
+  --primary-ink: #10150a;
+  --accent-soft: rgb(141 176 74 / 0.16);
+  --btn-dark: #e6ecd0;
+  --btn-dark-ink: #151a0c;
+  --tag-dir-bg: rgb(141 176 74 / 0.2);
+  --tag-dir-ink: #c5dc8c;
+  --tag-sfx-bg: rgb(239 201 154 / 0.16);
+  --tag-sfx-ink: #efc99a;
+  --tag-scope-bg: rgb(150 158 230 / 0.16);
+  --tag-scope-ink: #b9bdf2;
+  --tag-spk-bg: rgb(200 150 100 / 0.16);
+  --tag-spk-ink: #dfb48a;
+  --shadow-md: 0 10px 28px -12px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.3);
+  --shadow-lg: 0 30px 70px -24px rgb(0 0 0 / 0.75), 0 6px 18px rgb(0 0 0 / 0.35);
+  --mesh:
+    radial-gradient(60% 50% at 6% 2%, rgb(82 115 31 / 0.55) 0%, transparent 62%),
+    radial-gradient(46% 42% at 94% 8%, rgb(110 84 46 / 0.32) 0%, transparent 64%),
+    radial-gradient(58% 56% at 88% 96%, rgb(63 87 25 / 0.55) 0%, transparent 62%),
+    radial-gradient(44% 40% at 12% 98%, rgb(52 64 28 / 0.6) 0%, transparent 62%);
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+::selection {
+  background: rgb(141 176 74 / 0.35);
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* the matte, grainy surface */
+.matte {
+  background-color: var(--surface);
+  background-image: var(--grain-fine);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(20px) saturate(1.15);
+  -webkit-backdrop-filter: blur(20px) saturate(1.15);
+}
+
+.serif {
+  font-family: var(--font-serif);
+  font-optical-sizing: auto;
+  letter-spacing: -0.01em;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* tag highlight tokens (editor backdrop + read-only text) */
+.tk-dir,
+.tk-sfx,
+.tk-scope,
+.tk-spk {
+  border-radius: 5px;
+  box-shadow: 0 0 0 1.5px var(--tk-bg);
+  background: var(--tk-bg);
+  color: var(--tk-ink);
+}
+.tk-dir {
+  --tk-bg: var(--tag-dir-bg);
+  --tk-ink: var(--tag-dir-ink);
+}
+.tk-sfx {
+  --tk-bg: var(--tag-sfx-bg);
+  --tk-ink: var(--tag-sfx-ink);
+}
+.tk-scope {
+  --tk-bg: var(--tag-scope-bg);
+  --tk-ink: var(--tag-scope-ink);
+}
+.tk-spk {
+  --tk-bg: var(--tag-spk-bg);
+  --tk-ink: var(--tag-spk-ink);
+}
+.tk-scoped {
+  text-decoration: underline;
+  text-decoration-color: var(--tag-scope-ink);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-style: dotted;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}

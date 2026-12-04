@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>MCP App harness</title>
+    <style>
+      body { margin: 0; padding: 32px; font: 14px system-ui; background: #f5f4ef; color: #222; }
+      body.dark { background: #1f1f1d; color: #eee; }
+      .chat { max-width: 720px; margin: 0 auto; display: grid; gap: 14px; }
+      .bubble { padding: 12px 16px; border-radius: 14px; background: #fff; }
+      body.dark .bubble { background: #2b2b29; }
+      iframe { width: 100%; border: 0; height: 120px; display: block; }
+      .bar { display: flex; gap: 8px; }
+    </style>
+  </head>
+  <body>
+    <div class="chat">
+      <div class="bar">
+        <button id="theme">toggle theme</button>
+        <span id="log"></span>
+      </div>
+      <div class="bubble">Make Sunny and Bảo talk about the launch.</div>
+      <iframe id="app" sandbox="allow-scripts allow-same-origin"></iframe>
+    </div>
+    <script type="module" src="/dev/host.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,17 @@
+# binaries
+/bin/
+/dist/
+*.exe
+
+# web
+/web/node_modules/
+/web/.vite/
+
+# editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# The built UI under internal/webui/{dist,widget} is committed on purpose so that
+# `go install` produces a binary with the playground and the MCP App player embedded.

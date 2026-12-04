@@ -1,0 +1,675 @@
+// Package mcpserver exposes Orbiq as MCP tools (modeled on the ElevenLabs MCP server) plus an
+// MCP App player (ui://orbiq/player.html, spec 2026-01-26).
+package mcpserver
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/OrbiqLabs/orbiq-mcp/internal/api"
+	"github.com/OrbiqLabs/orbiq-mcp/internal/app"
+	"github.com/OrbiqLabs/orbiq-mcp/internal/engine"
+	"github.com/OrbiqLabs/orbiq-mcp/internal/store"
+	"github.com/OrbiqLabs/orbiq-mcp/internal/synth"
+	"github.com/OrbiqLabs/orbiq-mcp/internal/wav"
+)
+
+const (
+	PlayerURI     = "ui://orbiq/player.html"
+	AppMIME       = "text/html;profile=mcp-app"
+	audioResource = "orbiq://history/"
+)
+
+const instructions = `Orbiq runs Fish Audio Drama-3 locally on the user's NVIDIA GPU: expressive text-to-speech and zero-shot voice cloning in 80+ languages, no cloud and no per-character cost.
+
+Writing for Drama-3 (same style as ElevenLabs v3/v4 audio tags):
+- Put free-form delivery directions in square brackets before the words they apply to: "[whispers] Keep it down.", "[excited] We did it!", "[barely holding it together, forcing a smile] I'm fine."
+- Non-verbal sounds go where they happen: [laughs], [sighs], [short pause], [clears throat], [shaky breath].
+- Scoped tags change only the enclosed words: <whisper>…</whisper>, <emphasis>…</emphasis>, <soft>…</soft>, <fast>…</fast>, <slow>…</slow>.
+- Punctuation shapes rhythm: ellipses for hesitation, exclamation marks for energy.
+- For conversations use text_to_dialogue with one voice per turn.
+Call search_voices to find voice_ids. A new voice needs a 5–15 s clean WAV and its exact transcript (voice_clone). Generated files are saved locally; mention the path to the user. Generation runs on the local GPU at roughly 2x real time, so long texts take a while.`
+
+// Options configure tool registration.
+type Options struct {
+	PlayerHTML []byte // built MCP App bundle; nil disables the UI resource
+}
+
+func boolPtr(b bool) *bool { return &b }
+
+func uiMeta() mcp.Meta {
+	return mcp.Meta{"ui": map[string]any{"resourceUri": PlayerURI}}
+}
+
+func appOnlyMeta() mcp.Meta {
+	return mcp.Meta{"ui": map[string]any{"resourceUri": PlayerURI, "visibility": []string{"app"}}}
+}
+
+// New builds an MCP server bound to backend b.
+func New(b Backend, opt Options) *mcp.Server {
+	s := mcp.NewServer(&mcp.Implementation{
+		Name:       "orbiq",
+		Title:      "Orbiq — local Drama-3 TTS",
+		Version:    app.Version,
+		WebsiteURL: "https://github.com/OrbiqLabs/orbiq-mcp",
+	}, &mcp.ServerOptions{Instructions: instructions})
+	h := &handlers{b: b}
+	withUI := len(opt.PlayerHTML) > 0
+
+	ttsTool := &mcp.Tool{
+		Name:  "text_to_speech",
+		Title: "Text to speech",
+		Description: `Convert text to speech with a voice from the library and save it as a WAV file. Supports Drama-3 audio tags ([excited], [whispers], [laughs], <whisper>…</whisper>). Give voice_name or voice_id (not both); defaults to the first voice. Runs on the local GPU.
+
+⚠️ Uses the user's GPU for roughly half the audio length. Returns the saved file path.`,
+		Annotations: &mcp.ToolAnnotations{Title: "Text to speech", OpenWorldHint: boolPtr(false), DestructiveHint: boolPtr(false)},
+	}
+	dialogueTool := &mcp.Tool{
+		Name:  "text_to_dialogue",
+		Title: "Text to dialogue",
+		Description: `Generate a multi-speaker conversation: each input is one turn with its own voice. Turns are rendered in order and joined into one WAV with natural gaps. Audio tags work inside each turn.`,
+		Annotations: &mcp.ToolAnnotations{Title: "Text to dialogue", OpenWorldHint: boolPtr(false), DestructiveHint: boolPtr(false)},
+	}
+	if withUI {
+		ttsTool.Meta = uiMeta()
+		dialogueTool.Meta = uiMeta()
+	}
+	mcp.AddTool(s, ttsTool, h.textToSpeech)
+	mcp.AddTool(s, dialogueTool, h.textToDialogue)
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "search_voices",
+		Title:       "Search voices",
+		Description: "Search the local voice library by name, description, language or tag. Returns voice_id, name, language and description.",
+		Annotations: &mcp.ToolAnnotations{Title: "Search voices", ReadOnlyHint: true, OpenWorldHint: boolPtr(false)},
+	}, h.searchVoices)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "get_voice",
+		Title:       "Get voice",
+		Description: "Get details of one voice by voice_id, including its reference transcript.",
+		Annotations: &mcp.ToolAnnotations{Title: "Get voice", ReadOnlyHint: true, OpenWorldHint: boolPtr(false)},
+	}, h.getVoice)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:  "voice_clone",
+		Title: "Clone a voice",
+		Description: `Create a new voice from a reference recording (zero-shot, no training). file_path must be a WAV of 5–15 s of clean speech (any sample rate, mono or stereo); ref_text must be the exact words spoken in it. The quality of the clone follows the quality of the reference.`,
+		Annotations: &mcp.ToolAnnotations{Title: "Clone a voice", OpenWorldHint: boolPtr(false), DestructiveHint: boolPtr(false)},
+	}, h.voiceClone)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "list_models",
+		Title:       "List models",
+		Description: "List the model served by the local engine (Drama-3 quantised recipe) with its memory tier and VRAM use.",
+		Annotations: &mcp.ToolAnnotations{Title: "List models", ReadOnlyHint: true, OpenWorldHint: boolPtr(false)},
+	}, h.listModels)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "check_status",
+		Title:       "Check engine status",
+		Description: "Report whether the engine and model are installed and running, GPU name and memory, queue length and the playground URL.",
+		Annotations: &mcp.ToolAnnotations{Title: "Check engine status", ReadOnlyHint: true, OpenWorldHint: boolPtr(false)},
+	}, h.checkStatus)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:  "setup_engine",
+		Title: "Set up engine",
+		Description: `Download whatever is missing (engine binaries from GitHub, the ~12 GB Drama-3 model from Hugging Face, sample voices) and start the engine. Returns immediately; poll check_status for progress. Only call this when check_status says something is missing and the user agrees to the download.`,
+		Annotations: &mcp.ToolAnnotations{Title: "Set up engine", OpenWorldHint: boolPtr(true), DestructiveHint: boolPtr(false), IdempotentHint: true},
+	}, h.setupEngine)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "get_history",
+		Title:       "Generation history",
+		Description: "List recent generations (newest first) with text, voices, duration and history_id.",
+		Annotations: &mcp.ToolAnnotations{Title: "Generation history", ReadOnlyHint: true, OpenWorldHint: boolPtr(false)},
+	}, h.getHistory)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "play_audio",
+		Title:       "Play audio",
+		Description: "Play a WAV file on the user's speakers.",
+		Annotations: &mcp.ToolAnnotations{Title: "Play audio", OpenWorldHint: boolPtr(false), DestructiveHint: boolPtr(false)},
+	}, h.playAudio)
+
+	if withUI {
+		mcp.AddTool(s, &mcp.Tool{
+			Name:        "get_audio_clip",
+			Title:       "Get audio clip (player)",
+			Description: "Used by the Orbiq player view to fetch the audio of a generation.",
+			Meta:        appOnlyMeta(),
+			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolPtr(false)},
+		}, h.getAudioClip)
+		html := opt.PlayerHTML
+		s.AddResource(&mcp.Resource{
+			URI:         PlayerURI,
+			Name:        "orbiq-player",
+			Title:       "Orbiq player",
+			Description: "Inline audio player for Orbiq generations.",
+			MIMEType:    AppMIME,
+			Meta:        mcp.Meta{"ui": map[string]any{"prefersBorder": false}},
+		}, func(context.Context, *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+			return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{
+				URI: PlayerURI, MIMEType: AppMIME, Text: string(html),
+				Meta: mcp.Meta{"ui": map[string]any{"prefersBorder": false}},
+			}}}, nil
+		})
+	}
+	s.AddResourceTemplate(&mcp.ResourceTemplate{
+		URITemplate: audioResource + "{id}.wav",
+		Name:        "generation-audio",
+		Title:       "Generated audio",
+		MIMEType:    "audio/wav",
+	}, h.readAudio)
+	return s
+}
+
+type handlers struct{ b Backend }
+
+// ---------------------------------------------------------------- inputs
+
+type SamplingInput struct {
+	Temperature       *float64 `json:"temperature,omitempty" jsonschema:"expressiveness, 0.1-1.2 (default 0.7); higher is more varied and emotional"`
+	TopP              *float64 `json:"top_p,omitempty" jsonschema:"nucleus sampling, 0.1-1.0 (default 0.8)"`
+	TopK              *int     `json:"top_k,omitempty" jsonschema:"top-k sampling, 1-200 (default 30)"`
+	RepetitionPenalty *float64 `json:"repetition_penalty,omitempty" jsonschema:"1.0-1.5 (default 1.1)"`
+	Seed              *int64   `json:"seed,omitempty" jsonschema:"fixed seed for reproducible takes; omit for a fresh take"`
+}
+
+func (s SamplingInput) params() (engine.SpeechParams, bool) {
+	p := engine.DefaultParams()
+	if s.Temperature != nil {
+		p.Temperature = clamp(*s.Temperature, 0.05, 1.5)
+	}
+	if s.TopP != nil {
+		p.TopP = clamp(*s.TopP, 0.05, 1)
+	}
+	if s.TopK != nil {
+		p.TopK = int(clamp(float64(*s.TopK), 1, 500))
+	}
+	if s.RepetitionPenalty != nil {
+		p.RepetitionPenalty = clamp(*s.RepetitionPenalty, 0.8, 2)
+	}
+	random := s.Seed == nil
+	if s.Seed != nil {
+		p.Seed = uint64(max(*s.Seed, 0))
+	}
+	return p, random
+}
+
+func clamp(v, lo, hi float64) float64 { return min(max(v, lo), hi) }
+
+type TTSInput struct {
+	Text            string `json:"text" jsonschema:"text to speak; may contain audio tags like [excited] or <whisper>…</whisper>"`
+	VoiceName       string `json:"voice_name,omitempty" jsonschema:"voice name from search_voices"`
+	VoiceID         string `json:"voice_id,omitempty" jsonschema:"voice_id from search_voices"`
+	OutputDirectory string `json:"output_directory,omitempty" jsonschema:"directory to save the WAV in (default: ORBIQ_MCP_BASE_PATH, usually the Desktop)"`
+	SamplingInput
+}
+
+type DialogueTurn struct {
+	Text      string `json:"text" jsonschema:"what this speaker says; audio tags allowed"`
+	VoiceName string `json:"voice_name,omitempty" jsonschema:"voice name"`
+	VoiceID   string `json:"voice_id,omitempty" jsonschema:"voice_id"`
+}
+
+type DialogueInput struct {
+	Inputs          []DialogueTurn `json:"inputs" jsonschema:"conversation turns in order"`
+	OutputDirectory string         `json:"output_directory,omitempty" jsonschema:"directory to save the WAV in"`
+	SamplingInput
+}
+
+type SearchInput struct {
+	Search        string `json:"search,omitempty" jsonschema:"text to match against name, description, language and tags"`
+	Sort          string `json:"sort,omitempty" jsonschema:"name or created_at (default name)"`
+	SortDirection string `json:"sort_direction,omitempty" jsonschema:"asc or desc (default asc)"`
+}
+
+type VoiceIDInput struct {
+	VoiceID string `json:"voice_id" jsonschema:"voice_id from search_voices"`
+}
+
+type CloneInput struct {
+	Name        string   `json:"name" jsonschema:"display name for the new voice"`
+	FilePath    string   `json:"file_path" jsonschema:"absolute path to a WAV with 5-15 s of clean speech"`
+	RefText     string   `json:"ref_text" jsonschema:"exact transcript of the recording"`
+	Description string   `json:"description,omitempty" jsonschema:"what the voice sounds like"`
+	Language    string   `json:"language,omitempty" jsonschema:"main language, e.g. English, Vietnamese"`
+	Tags        []string `json:"tags,omitempty" jsonschema:"keywords such as calm, narration"`
+}
+
+type HistoryInput struct {
+	Search string `json:"search,omitempty" jsonschema:"filter by text or voice name"`
+	Limit  int    `json:"limit,omitempty" jsonschema:"max items (default 10, max 50)"`
+}
+
+type PlayInput struct {
+	InputFilePath string `json:"input_file_path" jsonschema:"path to a WAV file"`
+}
+
+type ClipInput struct {
+	HistoryID string `json:"history_id" jsonschema:"history_id of the generation"`
+}
+
+type Empty struct{}
+
+// ---------------------------------------------------------------- helpers
+
+func textResult(msg string) *mcp.CallToolResult {
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: msg}}}
+}
+
+func errResult(err error) *mcp.CallToolResult {
+	r := textResult("Error: " + err.Error())
+	r.IsError = true
+	return r
+}
+
+func (h *handlers) resolveVoice(ctx context.Context, id, name string) (store.Voice, error) {
+	if id != "" && name != "" {
+		return store.Voice{}, errors.New("give voice_id or voice_name, not both")
+	}
+	if id != "" {
+		return h.b.Voice(ctx, id)
+	}
+	vs, err := h.b.Voices(ctx, "", "name", "asc")
+	if err != nil {
+		return store.Voice{}, err
+	}
+	if len(vs) == 0 {
+		return store.Voice{}, errors.New("the voice library is empty; run setup_engine or voice_clone first")
+	}
+	if name == "" {
+		return vs[0], nil
+	}
+	n := strings.ToLower(strings.TrimSpace(name))
+	for _, v := range vs {
+		if strings.ToLower(v.Name) == n {
+			return v, nil
+		}
+	}
+	for _, v := range vs {
+		if strings.HasPrefix(strings.ToLower(v.Name), n) || strings.Contains(strings.ToLower(v.Name), n) {
+			return v, nil
+		}
+	}
+	names := make([]string, len(vs))
+	for i, v := range vs {
+		names[i] = v.Name
+	}
+	return store.Voice{}, fmt.Errorf("no voice named %q; available: %s", name, strings.Join(names, ", "))
+}
+
+// GenResult is the structured payload the player view consumes.
+type GenResult struct {
+	HistoryID  string    `json:"history_id"`
+	Kind       string    `json:"kind"`
+	Voices     []string  `json:"voices"`
+	Text       string    `json:"text"`
+	Duration   float64   `json:"duration_s"`
+	WallMs     float64   `json:"wall_ms"`
+	RTF        float64   `json:"rtf"`
+	Seed       uint64    `json:"seed"`
+	FilePath   string    `json:"file_path,omitempty"`
+	Playground string    `json:"playground_url"`
+	Peaks      []float32 `json:"peaks"`
+	Turns      []Turn    `json:"turns"`
+}
+
+// Turn is one speaker block, for the player's transcript view.
+type Turn struct {
+	Voice   string `json:"voice"`
+	VoiceID string `json:"voice_id"`
+	Text    string `json:"text"`
+}
+
+func (h *handlers) finish(ctx context.Context, it store.Item, outDir string, prefix string) (*mcp.CallToolResult, error) {
+	mode := strings.ToLower(h.b.OutputMode())
+	if mode == "" {
+		mode = "files"
+	}
+	gr := GenResult{
+		HistoryID: it.ID, Kind: it.Kind, Duration: round(it.Duration, 2), WallMs: it.WallMs,
+		RTF: round(it.RTF, 2), Seed: it.Params.Seed, Playground: h.b.UIURL() + "/#/history?id=" + it.ID,
+		Peaks: it.Peaks,
+	}
+	var texts []string
+	seen := map[string]bool{}
+	for _, s := range it.Segments {
+		if !seen[s.VoiceName] {
+			gr.Voices = append(gr.Voices, s.VoiceName)
+			seen[s.VoiceName] = true
+		}
+		texts = append(texts, s.Text)
+		gr.Turns = append(gr.Turns, Turn{Voice: s.VoiceName, VoiceID: s.VoiceID, Text: s.Text})
+	}
+	gr.Text = strings.Join(texts, "\n")
+	var content []mcp.Content
+	data, err := h.b.Audio(ctx, it.ID)
+	if err != nil {
+		return errResult(err), nil
+	}
+	if mode == "files" || mode == "both" {
+		dir := outDir
+		if dir == "" {
+			dir = h.b.OutputDir()
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return errResult(err), nil
+		}
+		// tts_<voice>_<time>.wav / dialogue_<time>.wav, like ElevenLabs' MCP server.
+		name := strings.TrimPrefix(api.DownloadName(it), "orbiq_")
+		name = prefix + "_" + strings.TrimPrefix(name, prefix+"_")
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			return errResult(err), nil
+		}
+		gr.FilePath = path
+		content = append(content, &mcp.TextContent{Text: fmt.Sprintf(
+			"Success. File saved as: %s. Voice used: %s. Duration %.1f s, generated in %.1f s.",
+			path, strings.Join(gr.Voices, ", "), gr.Duration, gr.WallMs/1000)})
+	} else {
+		content = append(content, &mcp.TextContent{Text: fmt.Sprintf(
+			"Success. Generated %.1f s of audio with %s (history_id %s).", gr.Duration, strings.Join(gr.Voices, ", "), it.ID)})
+	}
+	if mode == "resources" || mode == "both" {
+		content = append(content, &mcp.EmbeddedResource{Resource: &mcp.ResourceContents{
+			URI: audioResource + it.ID + ".wav", MIMEType: "audio/wav", Blob: data,
+		}})
+	}
+	return &mcp.CallToolResult{Content: content, StructuredContent: gr}, nil
+}
+
+func round(v float64, n int) float64 {
+	p := 1.0
+	for i := 0; i < n; i++ {
+		p *= 10
+	}
+	return float64(int64(v*p+0.5)) / p
+}
+
+// ---------------------------------------------------------------- handlers
+
+func (h *handlers) textToSpeech(ctx context.Context, _ *mcp.CallToolRequest, in TTSInput) (*mcp.CallToolResult, any, error) {
+	if strings.TrimSpace(in.Text) == "" {
+		return errResult(errors.New("text is empty")), nil, nil
+	}
+	v, err := h.resolveVoice(ctx, in.VoiceID, in.VoiceName)
+	if err != nil {
+		return errResult(err), nil, nil
+	}
+	p, random := in.params()
+	it, err := h.b.Generate(ctx, synth.Request{
+		Blocks: []synth.Block{{VoiceID: v.ID, Text: in.Text}}, Params: p, RandomSeed: random, Source: "mcp",
+	})
+	if err != nil {
+		return errResult(err), nil, nil
+	}
+	r, err := h.finish(ctx, it, in.OutputDirectory, "tts")
+	return r, nil, err
+}
+
+func (h *handlers) textToDialogue(ctx context.Context, _ *mcp.CallToolRequest, in DialogueInput) (*mcp.CallToolResult, any, error) {
+	if len(in.Inputs) == 0 {
+		return errResult(errors.New("inputs is empty")), nil, nil
+	}
+	var blocks []synth.Block
+	for i, t := range in.Inputs {
+		v, err := h.resolveVoice(ctx, t.VoiceID, t.VoiceName)
+		if err != nil {
+			return errResult(fmt.Errorf("turn %d: %w", i+1, err)), nil, nil
+		}
+		blocks = append(blocks, synth.Block{VoiceID: v.ID, Text: t.Text})
+	}
+	p, random := in.params()
+	it, err := h.b.Generate(ctx, synth.Request{Blocks: blocks, Params: p, RandomSeed: random, Source: "mcp"})
+	if err != nil {
+		return errResult(err), nil, nil
+	}
+	r, err := h.finish(ctx, it, in.OutputDirectory, "dialogue")
+	return r, nil, err
+}
+
+type voiceSummary struct {
+	VoiceID     string   `json:"voice_id"`
+	Name        string   `json:"name"`
+	Language    string   `json:"language"`
+	Description string   `json:"description"`
+	Tags        []string `json:"tags"`
+	Duration    float64  `json:"reference_seconds"`
+	Preset      bool     `json:"preset"`
+}
+
+func summarize(v store.Voice) voiceSummary {
+	return voiceSummary{v.ID, v.Name, v.Language, v.Description, v.Tags, round(v.Duration, 1), v.Preset}
+}
+
+func jsonResult(v any) *mcp.CallToolResult {
+	b, _ := json.MarshalIndent(v, "", "  ")
+	r := textResult(string(b))
+	r.StructuredContent = v
+	return r
+}
+
+func (h *handlers) searchVoices(ctx context.Context, _ *mcp.CallToolRequest, in SearchInput) (*mcp.CallToolResult, any, error) {
+	vs, err := h.b.Voices(ctx, in.Search, in.Sort, in.SortDirection)
+	if err != nil {
+		return errResult(err), nil, nil
+	}
+	out := make([]voiceSummary, len(vs))
+	for i, v := range vs {
+		out[i] = summarize(v)
+	}
+	return jsonResult(map[string]any{"voices": out}), nil, nil
+}
+
+func (h *handlers) getVoice(ctx context.Context, _ *mcp.CallToolRequest, in VoiceIDInput) (*mcp.CallToolResult, any, error) {
+	v, err := h.b.Voice(ctx, in.VoiceID)
+	if err != nil {
+		return errResult(err), nil, nil
+	}
+	return jsonResult(map[string]any{"voice": summarize(v), "ref_text": v.RefText, "created_at": v.CreatedAt}), nil, nil
+}
+
+func (h *handlers) voiceClone(ctx context.Context, _ *mcp.CallToolRequest, in CloneInput) (*mcp.CallToolResult, any, error) {
+	if strings.TrimSpace(in.Name) == "" || strings.TrimSpace(in.RefText) == "" {
+		return errResult(errors.New("name and ref_text are required")), nil, nil
+	}
+	if !strings.EqualFold(filepath.Ext(in.FilePath), ".wav") {
+		return errResult(errors.New("file_path must be a .wav file (convert other formats first)")), nil, nil
+	}
+	raw, err := os.ReadFile(in.FilePath)
+	if err != nil {
+		return errResult(err), nil, nil
+	}
+	if _, err := wav.Decode(raw); err != nil {
+		return errResult(fmt.Errorf("not a readable WAV: %w", err)), nil, nil
+	}
+	v, err := h.b.CloneVoice(ctx, store.Voice{
+		Name: strings.TrimSpace(in.Name), Language: in.Language, Description: in.Description,
+		RefText: strings.TrimSpace(in.RefText), Tags: in.Tags,
+	}, raw)
+	if err != nil {
+		return errResult(err), nil, nil
+	}
+	r := jsonResult(map[string]any{"voice": summarize(v)})
+	r.Content = append([]mcp.Content{&mcp.TextContent{Text: fmt.Sprintf(
+		"Voice cloned: %s (voice_id %s, %.1f s reference). Use it with text_to_speech.", v.Name, v.ID, v.Duration)}}, r.Content...)
+	return r, nil, nil
+}
+
+func (h *handlers) listModels(ctx context.Context, _ *mcp.CallToolRequest, _ Empty) (*mcp.CallToolResult, any, error) {
+	st, err := h.b.Status(ctx)
+	if err != nil {
+		return errResult(err), nil, nil
+	}
+	m := map[string]any{
+		"model_id":    "drama-3-" + st.Readiness.Quant,
+		"name":        "Fish Audio Drama-3 (35.9B MoE) · " + st.Readiness.Quant,
+		"languages":   "80+ (best: English, Chinese, Japanese, Korean, Vietnamese, Spanish, French, German)",
+		"features":    []string{"audio tags", "zero-shot voice cloning", "multi-speaker dialogue"},
+		"engine":      st.Engine.State,
+		"sample_rate": wav.EngineRate,
+	}
+	if hl := st.Engine.Health; hl != nil {
+		m["tier"] = tierName(hl.ActiveTier)
+		m["vram_used_mib"] = hl.VRAMUsedBytes >> 20
+		m["vram_budget_mib"] = hl.VRAMBudgetBytes >> 20
+	}
+	return jsonResult(map[string]any{"models": []any{m}}), nil, nil
+}
+
+func tierName(t int) string {
+	switch t {
+	case 1:
+		return "S"
+	case 2:
+		return "M"
+	case 3:
+		return "H"
+	}
+	return fmt.Sprint(t)
+}
+
+func (h *handlers) checkStatus(ctx context.Context, _ *mcp.CallToolRequest, _ Empty) (*mcp.CallToolResult, any, error) {
+	st, err := h.b.Status(ctx)
+	if err != nil {
+		return errResult(err), nil, nil
+	}
+	var lines []string
+	r := st.Readiness
+	lines = append(lines, "Engine: "+string(st.Engine.State))
+	if st.Engine.Error != "" {
+		lines = append(lines, "Engine error: "+st.Engine.Error)
+	}
+	if !r.External {
+		lines = append(lines, fmt.Sprintf("Engine installed: %v · Model %s downloaded: %v", r.EngineOK, r.Quant, r.ModelOK))
+	}
+	if st.GPU != nil {
+		g := fmt.Sprintf("GPU: %s · %d/%d MiB used", st.GPU.Name, st.GPU.MemUsedMiB, st.GPU.MemTotalMiB)
+		if st.GPU.TempC > 0 {
+			g += fmt.Sprintf(" · %d°C", st.GPU.TempC)
+		}
+		lines = append(lines, g)
+	}
+	if st.Setup.Running {
+		pct := 0.0
+		if st.Setup.Total > 0 {
+			pct = 100 * float64(st.Setup.Done) / float64(st.Setup.Total)
+		}
+		lines = append(lines, fmt.Sprintf("Setup running: %s %s %.0f%% (file %d/%d)", st.Setup.Phase, st.Setup.File, pct, st.Setup.Index+1, max(st.Setup.Count, 1)))
+	} else if st.Setup.Error != "" {
+		lines = append(lines, "Last setup error: "+st.Setup.Error)
+	}
+	lines = append(lines, fmt.Sprintf("Voices: %d · Queue: %d · Playground: %s", r.VoiceCount, r.QueueLength, h.b.UIURL()))
+	if !r.External && (!r.EngineOK || !r.ModelOK) && !st.Setup.Running {
+		lines = append(lines, "Next step: ask the user, then call setup_engine (downloads ~12 GB once).")
+	}
+	res := textResult(strings.Join(lines, "\n"))
+	res.StructuredContent = st
+	return res, nil, nil
+}
+
+func (h *handlers) setupEngine(ctx context.Context, _ *mcp.CallToolRequest, _ Empty) (*mcp.CallToolResult, any, error) {
+	if err := h.b.Setup(ctx); err != nil {
+		return errResult(err), nil, nil
+	}
+	return textResult("Setup started. It downloads the engine (~7 MB), the Drama-3 model (~12 GB, resumable) and sample voices, then loads the model into VRAM. Progress: check_status, or open " + h.b.UIURL()), nil, nil
+}
+
+func (h *handlers) getHistory(ctx context.Context, _ *mcp.CallToolRequest, in HistoryInput) (*mcp.CallToolResult, any, error) {
+	lim := in.Limit
+	if lim <= 0 {
+		lim = 10
+	}
+	items, err := h.b.History(ctx, in.Search, min(lim, 50))
+	if err != nil {
+		return errResult(err), nil, nil
+	}
+	type row struct {
+		HistoryID string    `json:"history_id"`
+		CreatedAt time.Time `json:"created_at"`
+		Kind      string    `json:"kind"`
+		Voices    []string  `json:"voices"`
+		Text      string    `json:"text"`
+		Duration  float64   `json:"duration_s"`
+	}
+	out := make([]row, len(items))
+	for i, it := range items {
+		var vs []string
+		for _, s := range it.Segments {
+			vs = append(vs, s.VoiceName)
+		}
+		out[i] = row{it.ID, it.CreatedAt, it.Kind, vs, it.Title(), round(it.Duration, 1)}
+	}
+	return jsonResult(map[string]any{"items": out}), nil, nil
+}
+
+func (h *handlers) playAudio(ctx context.Context, _ *mcp.CallToolRequest, in PlayInput) (*mcp.CallToolResult, any, error) {
+	p := in.InputFilePath
+	if _, err := os.Stat(p); err != nil {
+		return errResult(err), nil, nil
+	}
+	if !strings.EqualFold(filepath.Ext(p), ".wav") {
+		return errResult(errors.New("only .wav files can be played")), nil, nil
+	}
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "windows":
+		cmd = exec.CommandContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command",
+			"(New-Object Media.SoundPlayer $args[0]).PlaySync()", p)
+	case "darwin":
+		cmd = exec.CommandContext(ctx, "afplay", p)
+	default:
+		player := "paplay"
+		if _, err := exec.LookPath(player); err != nil {
+			player = "aplay"
+		}
+		cmd = exec.CommandContext(ctx, player, p)
+	}
+	if err := cmd.Run(); err != nil {
+		return errResult(fmt.Errorf("playback failed: %w", err)), nil, nil
+	}
+	return textResult("Played " + p), nil, nil
+}
+
+type clipResult struct {
+	HistoryID string    `json:"history_id"`
+	MIMEType  string    `json:"mime_type"`
+	Data      string    `json:"data"`
+	Duration  float64   `json:"duration_s"`
+	Peaks     []float32 `json:"peaks"`
+}
+
+func (h *handlers) getAudioClip(ctx context.Context, _ *mcp.CallToolRequest, in ClipInput) (*mcp.CallToolResult, any, error) {
+	data, err := h.b.Audio(ctx, in.HistoryID)
+	if err != nil {
+		return errResult(err), nil, nil
+	}
+	a, err := wav.Decode(data)
+	if err != nil {
+		return errResult(err), nil, nil
+	}
+	return &mcp.CallToolResult{
+		Content: []mcp.Content{&mcp.TextContent{Text: "audio clip " + in.HistoryID}},
+		StructuredContent: clipResult{
+			HistoryID: in.HistoryID, MIMEType: "audio/wav", Data: base64.StdEncoding.EncodeToString(data),
+			Duration: round(a.Duration(), 2), Peaks: wav.Peaks(a, 160),
+		},
+	}, nil, nil
+}
+
+func (h *handlers) readAudio(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+	uri := req.Params.URI
+	id := strings.TrimSuffix(strings.TrimPrefix(uri, audioResource), ".wav")
+	data, err := h.b.Audio(ctx, id)
+	if err != nil {
+		return nil, mcp.ResourceNotFoundError(uri)
+	}
+	return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: uri, MIMEType: "audio/wav", Blob: data}}}, nil
+}
