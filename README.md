@@ -4,7 +4,13 @@ Local text-to-speech for Claude and other MCP clients, running open speech model
 It is one Go binary that bundles three things:
 
 - an **MCP server** (stdio and Streamable HTTP) whose tools follow the conventions of ElevenLabs' MCP server: `text_to_speech`, `text_to_dialogue`, `search_voices`, `voice_clone`, …;
-- an **MCP App** (`ui://orbiq/player.html`), an inline player that shows each generated take in the chat with a waveform, its transcript and buttons for Regenerate and Open in playground;
+- an **MCP App** with four inline views that render inside the chat:
+  - **Player** (`ui://orbiq/player.html`): each generated take with a waveform, its transcript, Regenerate, Change voice and Open in playground;
+  - **Voices** (`ui://orbiq/voices.html`): search and filter the library, play each reference, try a line in any voice, and hand the pick back to the chat;
+  - **Studio** (`ui://orbiq/studio.html`): a multi-speaker editor with a voice picker per block, an audio-tag palette, temperature and seed, and a list of takes to compare;
+  - **Voice lab** (`ui://orbiq/voice-lab.html`): upload or record a reference, listen back, name it, clone it and audition the new voice right away.
+
+  Voices, Studio and Voice lab share one tabbed card, so the user can move between them without another prompt. Inline views show up in hosts that support MCP Apps, such as Claude Desktop, claude.ai and Antigravity; terminal clients such as Claude Code get the text result only;
 - a **web playground** at `http://127.0.0.1:7788` with a multi-speaker editor, audio tags, a voice library with cloning, history and engine management.
 
 Nothing leaves your machine. Neither the playground nor the MCP server needs an API key, and there is no per-character billing.
@@ -64,7 +70,9 @@ Try asking:
 | --- | --- |
 | `text_to_speech` | Speak text with one voice. Saves a WAV (and/or returns it inline) and renders the inline player. |
 | `text_to_dialogue` | Multi-speaker dialogue from `inputs: [{text, voice_name}]`, rendered turn by turn and joined. |
-| `search_voices` / `get_voice` | Browse the local voice library. |
+| `search_voices` / `get_voice` | Browse the local voice library; renders the Voices view. |
+| `open_studio` | Open the Studio view, optionally prefilled with text, a voice or dialogue turns. |
+| `open_voice_lab` | Open the Voice lab to upload or record a reference and clone it. |
 | `voice_clone` | Create a voice from a WAV file (2–30 s; 8–15 s works best) plus its exact transcript. |
 | `list_models` | The model catalog, with the loaded model's quant, capabilities and memory tier. |
 | `check_status` | Engine, GPU, setup progress and the playground URL. |
@@ -134,7 +142,7 @@ On Windows, `./scripts/build.ps1` does both steps, and `-Release vX.Y.Z` package
 The built UI is committed, so `go install github.com/OrbiqLabs/orbiq-mcp/cmd/orbiq-mcp@latest` gives a complete binary.
 
 For UI development, run `npm run dev` in `web/` with a daemon on `:7788`. Vite proxies `/api` and `/mcp` to the daemon.
-`web/dev/host.html` is a small MCP Apps host harness that drives the player with the latest generation.
+`web/dev/host.html` is a small MCP Apps host harness that forwards every tool call to the daemon's `/mcp`. Pick the view with `?tool=`: `text_to_dialogue` (replays the latest generation), `open_studio`, `search_voices` or `open_voice_lab`.
 `go run ./tools/mcpcheck -stdio bin/orbiq-mcp.exe -gen` runs an end-to-end smoke test over either transport.
 
 ## License

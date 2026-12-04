@@ -8,6 +8,7 @@ import Waveform from './Waveform.vue'
 import { api, type Voice } from '../lib/api'
 import { prepareReference, MicRecorder, REF_MIN_S, REF_MAX_S, type PreparedClip } from '../lib/audio'
 import { LANGUAGES, fmtTime, langCode } from '../lib/format'
+import { readingScript } from '../lib/samples'
 import { loadVoices, toast } from '../store'
 
 const props = defineProps<{ voice?: Voice }>()
@@ -27,14 +28,7 @@ const refText = ref(props.voice?.ref_text ?? '')
 const description = ref(props.voice?.description ?? '')
 const tags = ref((props.voice?.tags ?? []).join(', '))
 
-const SCRIPTS: Record<string, string> = {
-  en: 'The morning light spilled across the kitchen table, and for a moment everything felt possible. I poured a cup of coffee, opened the window, and listened to the city slowly waking up.',
-  vi: 'Ánh nắng buổi sáng tràn qua khung cửa sổ, và trong một khoảnh khắc mọi thứ dường như đều có thể. Tôi pha một tách cà phê, mở cửa, rồi lắng nghe thành phố từ từ thức giấc.',
-  es: 'La luz de la mañana se derramaba sobre la mesa de la cocina, y por un momento todo parecía posible. Me serví un café, abrí la ventana y escuché a la ciudad despertar.',
-  zh: '清晨的阳光洒在厨房的餐桌上，那一刻，一切仿佛都有可能。我倒了一杯咖啡，打开窗户，听着城市慢慢醒来。',
-  ja: '朝の光が台所のテーブルに差し込み、一瞬、何でもできるような気がした。コーヒーを注ぎ、窓を開けて、街がゆっくりと目覚める音に耳を澄ませた。',
-}
-const script = computed(() => SCRIPTS[language.value] ?? SCRIPTS.en)
+const script = computed(() => readingScript(language.value))
 
 // recording
 const rec = ref<MicRecorder | null>(null)

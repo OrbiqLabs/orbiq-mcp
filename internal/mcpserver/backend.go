@@ -26,6 +26,7 @@ type Backend interface {
 	Status(ctx context.Context) (api.StatusResponse, error)
 	Voices(ctx context.Context, search, sort, dir string) ([]store.Voice, error)
 	Voice(ctx context.Context, id string) (store.Voice, error)
+	VoiceAudio(ctx context.Context, id string) ([]byte, error) // reference recording (WAV)
 	CloneVoice(ctx context.Context, meta store.Voice, wavBytes []byte) (store.Voice, error)
 	Generate(ctx context.Context, req synth.Request) (store.Item, error)
 	Audio(ctx context.Context, historyID string) ([]byte, error)
@@ -53,6 +54,13 @@ func (b *LocalBackend) Voices(_ context.Context, search, sort, dir string) ([]st
 
 func (b *LocalBackend) Voice(_ context.Context, id string) (store.Voice, error) {
 	return b.A.Voices.Get(id)
+}
+
+func (b *LocalBackend) VoiceAudio(_ context.Context, id string) ([]byte, error) {
+	if _, err := b.A.Voices.Get(id); err != nil {
+		return nil, err
+	}
+	return b.A.Voices.RefWav(id)
 }
 
 func (b *LocalBackend) CloneVoice(_ context.Context, meta store.Voice, raw []byte) (store.Voice, error) {
@@ -150,6 +158,11 @@ func (b *RemoteBackend) Voices(ctx context.Context, search, sort, dir string) ([
 func (b *RemoteBackend) Voice(ctx context.Context, id string) (store.Voice, error) {
 	var v store.Voice
 	return v, b.do(ctx, http.MethodGet, "/api/voices/"+url.PathEscape(id), nil, "", &v)
+}
+
+func (b *RemoteBackend) VoiceAudio(ctx context.Context, id string) ([]byte, error) {
+	var data []byte
+	return data, b.do(ctx, http.MethodGet, "/api/voices/"+url.PathEscape(id)+"/audio", nil, "", &data)
 }
 
 func (b *RemoteBackend) CloneVoice(ctx context.Context, meta store.Voice, raw []byte) (store.Voice, error) {

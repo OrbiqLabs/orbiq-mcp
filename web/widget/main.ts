@@ -1,5 +1,6 @@
 import { createApp } from 'vue'
 import '../src/styles/tokens.css'
-import Player from './Player.vue'
+import './ui.css'
+import Root from './Root.vue'
 
-createApp(Player).mount('#app')
+createApp(Root).mount('#app')

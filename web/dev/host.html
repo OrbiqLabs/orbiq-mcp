@@ -17,9 +17,13 @@
     <div class="chat">
       <div class="bar">
         <button id="theme">toggle theme</button>
+        <a data-tool="text_to_dialogue" href="?tool=text_to_dialogue">player</a>
+        <a data-tool="open_studio" href="?tool=open_studio">studio</a>
+        <a data-tool="search_voices" href="?tool=search_voices">voices</a>
+        <a data-tool="open_voice_lab" href="?tool=open_voice_lab">lab</a>
         <span id="log"></span>
       </div>
-      <div class="bubble">Make Sunny and Bảo talk about the launch.</div>
+      <div class="bubble">Orbiq tool call</div>
       <iframe id="app" sandbox="allow-scripts allow-same-origin"></iframe>
     </div>
     <script type="module" src="/dev/host.ts"></script>

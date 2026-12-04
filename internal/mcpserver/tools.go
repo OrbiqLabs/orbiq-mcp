@@ -49,10 +49,14 @@ type Options struct {
 
 func boolPtr(b bool) *bool { return &b }
 
-func uiMeta() mcp.Meta {
-	return mcp.Meta{"ui": map[string]any{"resourceUri": PlayerURI}}
+func uiMeta() mcp.Meta { return viewMeta(PlayerURI) }
+
+// viewMeta links a tool to one of the MCP App views.
+func viewMeta(uri string) mcp.Meta {
+	return mcp.Meta{"ui": map[string]any{"resourceUri": uri}}
 }
 
+// appOnlyMeta marks a helper tool that only the views may call (hidden from the model).
 func appOnlyMeta() mcp.Meta {
 	return mcp.Meta{"ui": map[string]any{"resourceUri": PlayerURI, "visibility": []string{"app"}}}
 }
@@ -89,18 +93,24 @@ func New(b Backend, opt Options) *mcp.Server {
 	mcp.AddTool(s, ttsTool, h.textToSpeech)
 	mcp.AddTool(s, dialogueTool, h.textToDialogue)
 
-	mcp.AddTool(s, &mcp.Tool{
+	searchTool := &mcp.Tool{
 		Name:        "search_voices",
 		Title:       "Search voices",
-		Description: "Search the local voice library by name, description, language or tag. Returns voice_id, name, language and description.",
+		Description: "Search the local voice library by name, description, language or tag. Returns voice_id, name, language and description, and shows the voice browser (listen, try a line, pick a voice) inline.",
 		Annotations: &mcp.ToolAnnotations{Title: "Search voices", ReadOnlyHint: true, OpenWorldHint: boolPtr(false)},
-	}, h.searchVoices)
-	mcp.AddTool(s, &mcp.Tool{
+	}
+	getVoiceTool := &mcp.Tool{
 		Name:        "get_voice",
 		Title:       "Get voice",
 		Description: "Get details of one voice by voice_id, including its reference transcript.",
 		Annotations: &mcp.ToolAnnotations{Title: "Get voice", ReadOnlyHint: true, OpenWorldHint: boolPtr(false)},
-	}, h.getVoice)
+	}
+	if withUI {
+		searchTool.Meta = viewMeta(VoicesURI)
+		getVoiceTool.Meta = viewMeta(VoicesURI)
+	}
+	mcp.AddTool(s, searchTool, h.searchVoices)
+	mcp.AddTool(s, getVoiceTool, h.getVoice)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "voice_clone",
 		Title:       "Clone a voice",
@@ -146,20 +156,7 @@ func New(b Backend, opt Options) *mcp.Server {
 			Meta:        appOnlyMeta(),
 			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolPtr(false)},
 		}, h.getAudioClip)
-		html := opt.PlayerHTML
-		s.AddResource(&mcp.Resource{
-			URI:         PlayerURI,
-			Name:        "orbiq-player",
-			Title:       "Orbiq player",
-			Description: "Inline audio player for Orbiq generations.",
-			MIMEType:    AppMIME,
-			Meta:        mcp.Meta{"ui": map[string]any{"prefersBorder": false}},
-		}, func(context.Context, *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-			return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{
-				URI: PlayerURI, MIMEType: AppMIME, Text: string(html),
-				Meta: mcp.Meta{"ui": map[string]any{"prefersBorder": false}},
-			}}}, nil
-		})
+		h.registerApps(s, opt.PlayerHTML)
 	}
 	s.AddResourceTemplate(&mcp.ResourceTemplate{
 		URITemplate: audioResource + "{id}.wav",
@@ -451,6 +448,34 @@ func summarize(v store.Voice) voiceSummary {
 	return voiceSummary{v.ID, v.Name, v.Language, v.Description, v.Tags, round(v.Duration, 1), v.Preset}
 }
 
+// voiceCard is what the views get: the summary plus the reference waveform and transcript.
+// It only goes into structuredContent, so the model's context stays small.
+type voiceCard struct {
+	voiceSummary
+	RefText string    `json:"ref_text"`
+	Peaks   []float32 `json:"peaks,omitempty"`
+}
+
+func card(v store.Voice) voiceCard {
+	return voiceCard{summarize(v), v.RefText, v.Peaks}
+}
+
+func cards(vs []store.Voice) []voiceCard {
+	out := make([]voiceCard, len(vs))
+	for i, v := range vs {
+		out[i] = card(v)
+	}
+	return out
+}
+
+// textAndStructured shows text (as JSON) to the model and structured to the views.
+func textAndStructured(text, structured any) *mcp.CallToolResult {
+	b, _ := json.MarshalIndent(text, "", "  ")
+	r := textResult(string(b))
+	r.StructuredContent = structured
+	return r
+}
+
 func jsonResult(v any) *mcp.CallToolResult {
 	b, _ := json.MarshalIndent(v, "", "  ")
 	r := textResult(string(b))
@@ -467,7 +492,8 @@ func (h *handlers) searchVoices(ctx context.Context, _ *mcp.CallToolRequest, in 
 	for i, v := range vs {
 		out[i] = summarize(v)
 	}
-	return jsonResult(map[string]any{"voices": out}), nil, nil
+	return textAndStructured(map[string]any{"voices": out},
+		map[string]any{"view": "voices", "search": in.Search, "voices": cards(vs)}), nil, nil
 }
 
 func (h *handlers) getVoice(ctx context.Context, _ *mcp.CallToolRequest, in VoiceIDInput) (*mcp.CallToolResult, any, error) {
@@ -475,7 +501,8 @@ func (h *handlers) getVoice(ctx context.Context, _ *mcp.CallToolRequest, in Voic
 	if err != nil {
 		return errResult(err), nil, nil
 	}
-	return jsonResult(map[string]any{"voice": summarize(v), "ref_text": v.RefText, "created_at": v.CreatedAt}), nil, nil
+	return textAndStructured(map[string]any{"voice": summarize(v), "ref_text": v.RefText, "created_at": v.CreatedAt},
+		map[string]any{"view": "voices", "focus": v.ID, "voices": []voiceCard{card(v)}}), nil, nil
 }
 
 func (h *handlers) voiceClone(ctx context.Context, _ *mcp.CallToolRequest, in CloneInput) (*mcp.CallToolResult, any, error) {
