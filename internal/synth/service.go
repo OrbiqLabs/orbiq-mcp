@@ -30,21 +30,28 @@ type Block struct {
 
 // Request is a generation job.
 type Request struct {
-	Blocks     []Block             `json:"blocks"`
-	Params     engine.SpeechParams `json:"params"`
-	RandomSeed bool                `json:"random_seed"`
-	Source     string              `json:"source"`
+	Blocks      []Block             `json:"blocks"`
+	Params      engine.SpeechParams `json:"params"`
+	RandomSeed  bool                `json:"random_seed"`
+	Source      string              `json:"source"`
+	ClientJobID string              `json:"client_job_id,omitempty"`
 }
 
 // JobUpdate is published on the bus as "job".
 type JobUpdate struct {
-	JobID    string      `json:"job_id"`
-	State    string      `json:"state"` // queued | running | done | error | cancelled
-	Position int         `json:"position,omitempty"`
-	Done     int         `json:"done"`
-	Total    int         `json:"total"`
-	Error    string      `json:"error,omitempty"`
-	Item     *store.Item `json:"item,omitempty"`
+	JobID       string      `json:"job_id"`
+	ClientJobID string      `json:"client_job_id,omitempty"`
+	State       string      `json:"state"` // queued | running | done | error | cancelled
+	Position    int         `json:"position,omitempty"`
+	Done        int         `json:"done"`
+	Total       int         `json:"total"`
+	Error       string      `json:"error,omitempty"`
+	Item        *store.Item `json:"item,omitempty"`
+}
+
+type pendingJob struct {
+	id       string
+	clientID string
 }
 
 type job struct {
@@ -70,7 +77,7 @@ type Service struct {
 
 	queue   chan *job
 	mu      sync.Mutex
-	pending []string
+	pending []pendingJob
 	warm    string // voice whose reference the engine encoded last
 }
 
@@ -174,10 +181,10 @@ func (s *Service) Generate(ctx context.Context, r Request) (store.Item, string, 
 	}
 	j := &job{id: store.NewID("job"), ctx: ctx, req: r, result: make(chan jobResult, 1)}
 	s.mu.Lock()
-	s.pending = append(s.pending, j.id)
+	s.pending = append(s.pending, pendingJob{id: j.id, clientID: r.ClientJobID})
 	pos := len(s.pending)
 	s.mu.Unlock()
-	s.publish(JobUpdate{JobID: j.id, State: "queued", Position: pos})
+	s.publish(JobUpdate{JobID: j.id, ClientJobID: r.ClientJobID, State: "queued", Position: pos})
 	select {
 	case s.queue <- j:
 	default:
@@ -196,13 +203,13 @@ func (s *Service) dequeue(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i, p := range s.pending {
-		if p == id {
+		if p.id == id {
 			s.pending = append(s.pending[:i], s.pending[i+1:]...)
 			break
 		}
 	}
 	for i, p := range s.pending {
-		s.publish(JobUpdate{JobID: p, State: "queued", Position: i + 1})
+		s.publish(JobUpdate{JobID: p.id, ClientJobID: p.clientID, State: "queued", Position: i + 1})
 	}
 }
 
@@ -217,19 +224,19 @@ func (s *Service) worker() {
 	for j := range s.queue {
 		if j.ctx.Err() != nil {
 			s.dequeue(j.id)
-			s.publish(JobUpdate{JobID: j.id, State: "cancelled"})
+			s.publish(JobUpdate{JobID: j.id, ClientJobID: j.req.ClientJobID, State: "cancelled"})
 			continue
 		}
 		item, err := s.run(j)
 		s.dequeue(j.id)
 		switch {
 		case err == nil:
-			s.publish(JobUpdate{JobID: j.id, State: "done", Item: &item})
+			s.publish(JobUpdate{JobID: j.id, ClientJobID: j.req.ClientJobID, State: "done", Item: &item})
 			s.Bus.Publish("history", map[string]string{"added": item.ID})
 		case j.ctx.Err() != nil:
-			s.publish(JobUpdate{JobID: j.id, State: "cancelled"})
+			s.publish(JobUpdate{JobID: j.id, ClientJobID: j.req.ClientJobID, State: "cancelled"})
 		default:
-			s.publish(JobUpdate{JobID: j.id, State: "error", Error: err.Error()})
+			s.publish(JobUpdate{JobID: j.id, ClientJobID: j.req.ClientJobID, State: "error", Error: err.Error()})
 		}
 		j.result <- jobResult{item, err}
 	}
@@ -264,7 +271,7 @@ func (s *Service) run(j *job) (store.Item, error) {
 	start := time.Now()
 	done := 0
 	var rtfSum float64
-	s.publish(JobUpdate{JobID: j.id, State: "running", Done: 0, Total: total})
+	s.publish(JobUpdate{JobID: j.id, ClientJobID: j.req.ClientJobID, State: "running", Done: 0, Total: total})
 
 	// The engine keeps only the most recent reference voice encoded; switching voices costs a
 	// multi-second prefill. Render grouped by voice (starting with the one already warm) and
@@ -292,7 +299,7 @@ func (s *Service) run(j *job) (store.Item, error) {
 				parts[i][k] = a
 				rtfSum += tel.RTF
 				done++
-				s.publish(JobUpdate{JobID: j.id, State: "running", Done: done, Total: total})
+				s.publish(JobUpdate{JobID: j.id, ClientJobID: j.req.ClientJobID, State: "running", Done: done, Total: total})
 			}
 		}
 	}

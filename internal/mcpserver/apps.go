@@ -15,6 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/OrbiqLabs/orbiq-mcp/internal/engine"
+	"github.com/OrbiqLabs/orbiq-mcp/internal/models"
 	"github.com/OrbiqLabs/orbiq-mcp/internal/store"
 	"github.com/OrbiqLabs/orbiq-mcp/internal/wav"
 )
@@ -106,10 +107,11 @@ type studioBlock struct {
 
 // viewModel is the model information every view shows and gates features on.
 type viewModel struct {
-	Name     string   `json:"name"`
-	Label    string   `json:"label"`
-	Features []string `json:"features"`
-	Ready    bool     `json:"ready"`
+	Name     string               `json:"name"`
+	Label    string               `json:"label"`
+	Features []string             `json:"features"`
+	Ready    bool                 `json:"ready"`
+	Sampling *models.SamplingSpec `json:"sampling,omitempty"`
 }
 
 func (h *handlers) viewModel(ctx context.Context) viewModel {
@@ -119,7 +121,8 @@ func (h *handlers) viewModel(ctx context.Context) viewModel {
 	}
 	r := st.Readiness
 	ready := st.Engine.State == engine.StateReady || st.Engine.State == engine.StateExternal
-	return viewModel{Name: r.Model.Name, Label: r.Model.Label(r.Quant), Features: r.Model.Features, Ready: ready}
+	sampling := r.Model.Sampling
+	return viewModel{Name: r.Model.Name, Label: r.Model.Label(r.Quant), Features: r.Model.Features, Ready: ready, Sampling: &sampling}
 }
 
 func (h *handlers) openStudio(ctx context.Context, _ *mcp.CallToolRequest, in StudioInput) (*mcp.CallToolResult, any, error) {

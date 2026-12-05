@@ -172,11 +172,11 @@ type handlers struct{ b Backend }
 // ---------------------------------------------------------------- inputs
 
 type SamplingInput struct {
-	Temperature       *float64 `json:"temperature,omitempty" jsonschema:"expressiveness, 0.1-1.2 (default 0.7); higher is more varied and emotional"`
-	TopP              *float64 `json:"top_p,omitempty" jsonschema:"nucleus sampling, 0.1-1.0 (default 0.8)"`
-	TopK              *int     `json:"top_k,omitempty" jsonschema:"top-k sampling, 1-200 (default 30)"`
-	RepetitionPenalty *float64 `json:"repetition_penalty,omitempty" jsonschema:"1.0-1.5 (default 1.1)"`
-	Seed              *int64   `json:"seed,omitempty" jsonschema:"fixed seed for reproducible takes; omit for a fresh take"`
+	Temperature       *float64 `json:"temperature,omitempty" jsonschema:"expressiveness, 0.05-1.2 (default 0.7; recommended 0.5-0.85)"`
+	TopP              *float64 `json:"top_p,omitempty" jsonschema:"nucleus sampling, 0.1-1.0 (default 0.8; recommended 0.7-0.9)"`
+	TopK              *int     `json:"top_k,omitempty" jsonschema:"top-k sampling, 1-256 (default 30; recommended 20-60)"`
+	RepetitionPenalty *float64 `json:"repetition_penalty,omitempty" jsonschema:"1.0-1.35 (default 1.1; recommended 1.05-1.15; 1.0 disables)"`
+	Seed              *int64   `json:"seed,omitempty" jsonschema:"positive integer >= 1 for reproducible takes (0 maps to 42 in engine); omit for a fresh take"`
 }
 
 func (s SamplingInput) params() (engine.SpeechParams, bool) {
