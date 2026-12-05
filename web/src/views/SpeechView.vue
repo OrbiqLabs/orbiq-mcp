@@ -7,6 +7,7 @@ import Slider from '../components/Slider.vue'
 import HistoryList from '../components/HistoryList.vue'
 import { store, generate, cancelGenerate, newBlock, voiceById, currentModel, modelName } from '../store'
 import { DEFAULT_PARAMS } from '../lib/api'
+import { FALLBACK_SAMPLING } from '../lib/sampling'
 import { TIERS } from '../lib/format'
 
 const tab = ref<'settings' | 'history'>('settings')
@@ -203,42 +204,10 @@ function useExample(i: number) {
         </div>
 
         <Slider
-          v-model="store.params.temperature"
-          label="Expressiveness"
-          :min="0.1"
-          :max="1.5"
-          :def="DEFAULT_PARAMS.temperature"
-          left="Steady"
-          right="Dramatic"
-          hint="Sampling temperature. Higher = more varied, emotional delivery; lower = calmer and more predictable."
-        />
-        <Slider
-          v-model="store.params.top_p"
-          label="Variety"
-          :min="0.1"
-          :max="1"
-          :def="DEFAULT_PARAMS.top_p"
-          left="Focused"
-          right="Diverse"
-          hint="Nucleus sampling (top-p)."
-        />
-        <Slider
-          v-model="store.params.top_k"
-          label="Top-k"
-          :min="1"
-          :max="100"
-          :step="1"
-          :digits="0"
-          :def="DEFAULT_PARAMS.top_k"
-          hint="Only sample from the k most likely audio tokens."
-        />
-        <Slider
-          v-model="store.params.repetition_penalty"
-          label="Repetition penalty"
-          :min="1"
-          :max="1.5"
-          :def="DEFAULT_PARAMS.repetition_penalty"
-          hint="Discourages loops and stutters."
+          v-for="spec in (model?.sampling ?? FALLBACK_SAMPLING).params"
+          :key="spec.key"
+          v-model="store.params[spec.key]"
+          :spec="spec"
         />
 
         <div class="group">

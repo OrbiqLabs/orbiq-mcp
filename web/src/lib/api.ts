@@ -100,6 +100,34 @@ export interface ModelQuant {
   gb: number
 }
 
+export type ParamKey = 'temperature' | 'top_p' | 'top_k' | 'repetition_penalty'
+
+export interface ParamSpec {
+  key: ParamKey
+  label: string
+  min: number
+  max: number
+  step: number
+  default: number
+  digits: number
+  recommended_min: number
+  recommended_max: number
+  left_label?: string
+  right_label?: string
+  summary: string
+  engine_note: string
+  caution_low?: number
+  caution_low_text?: string
+  caution_high?: number
+  caution_high_text?: string
+}
+
+export interface SamplingSpec {
+  params: ParamSpec[]
+  seed_min: number
+  seed_note: string
+}
+
 /** A model family from the daemon's catalog (internal/models). */
 export interface ModelSpec {
   id: string
@@ -113,6 +141,7 @@ export interface ModelSpec {
   repo: string
   default_quant: string
   quants: ModelQuant[]
+  sampling?: SamplingSpec
 }
 
 export interface Readiness {
@@ -160,6 +189,7 @@ export interface Config {
 
 export interface JobUpdate {
   job_id: string
+  client_job_id?: string
   state: 'queued' | 'running' | 'done' | 'error' | 'cancelled'
   position?: number
   done: number
@@ -172,6 +202,7 @@ export interface TTSRequest {
   blocks: { voice_id: string; text: string }[]
   params: SpeechParams
   random_seed: boolean
+  client_job_id?: string
 }
 
 export class ApiError extends Error {
