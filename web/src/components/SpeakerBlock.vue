@@ -68,7 +68,7 @@ defineExpose(handle)
 </script>
 
 <template>
-  <section class="block" :class="{ focused }">
+  <section class="block" :class="{ focused }" :data-block-key="block.key">
     <header class="bhead">
       <VoicePicker v-model="block.voice_id" compact />
       <span v-if="count > 1" class="turn muted">Turn {{ index + 1 }}</span>

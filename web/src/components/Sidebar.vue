@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import BrandLockup from './BrandLockup.vue'
+import BrandMark from './BrandMark.vue'
 import Icon from './Icon.vue'
 import { currentModel, store } from '../store'
 import { TIERS } from '../lib/format'
@@ -39,11 +41,11 @@ const setupNeeded = computed(() => {
 
 <template>
   <aside class="side">
-    <div class="brand">
-      <span class="logo" aria-hidden="true"></span>
-      <span class="word">orbiq</span>
+    <RouterLink to="/" class="brand" title="Orbiq Studio">
+      <BrandLockup :height="24" class="brand-full" />
+      <BrandMark :size="26" class="brand-compact" />
       <span class="ver">Studio</span>
-    </div>
+    </RouterLink>
 
     <nav class="nav">
       <RouterLink v-for="n in nav" :key="n.to" :to="n.to" class="nav-item" :title="n.label">
@@ -72,6 +74,10 @@ const setupNeeded = computed(() => {
       </template>
     </RouterLink>
 
+    <RouterLink to="/engine" class="status-mini matte" :title="`Engine: ${stateLabel}`" :aria-label="`Engine: ${stateLabel}`">
+      <span class="dot" :class="dotClass"></span>
+    </RouterLink>
+
     <div class="foot">
       <button
         class="icon-btn sm"
@@ -92,48 +98,24 @@ const setupNeeded = computed(() => {
   display: flex;
   flex-direction: column;
   padding: 18px 12px 12px;
-  min-height: 0;
 }
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   padding: 2px 10px 22px;
+  text-decoration: none;
+  color: inherit;
 }
-.logo {
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at 32% 28%, #f1f6d2 0%, transparent 42%),
-    radial-gradient(circle at 70% 75%, #2f4313 0%, transparent 60%),
-    radial-gradient(circle at 50% 50%, #8db04a 0%, #52731f 70%);
-  box-shadow:
-    inset 0 -2px 4px rgb(20 30 5 / 0.35),
-    0 2px 6px rgb(60 85 20 / 0.35);
-  position: relative;
-  overflow: hidden;
-}
-.logo::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image: var(--grain);
-  mix-blend-mode: overlay;
-  opacity: 0.9;
-}
-.word {
-  font-family: var(--font-serif);
-  font-size: 23px;
-  letter-spacing: -0.02em;
-  line-height: 1;
+.brand-compact {
+  display: none;
 }
 .ver {
   margin-left: auto;
   font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  padding: 3px 7px;
+  padding: 3px 8px;
   border-radius: 999px;
   color: var(--av-700);
   background: var(--accent-soft);
@@ -143,7 +125,7 @@ const setupNeeded = computed(() => {
 }
 .nav {
   display: grid;
-  gap: 2px;
+  gap: 3px;
 }
 .nav-item {
   position: relative;
@@ -162,11 +144,11 @@ const setupNeeded = computed(() => {
     color 0.15s;
 }
 .nav-item:hover {
-  background: rgb(255 255 255 / 0.35);
+  background: rgb(255 255 255 / 0.45);
   color: var(--ink);
 }
 :root[data-theme='dark'] .nav-item:hover {
-  background: rgb(255 255 255 / 0.05);
+  background: rgb(255 255 255 / 0.06);
 }
 .nav-item.router-link-exact-active {
   background: var(--surface-2);
@@ -196,7 +178,19 @@ const setupNeeded = computed(() => {
   transition: box-shadow 0.15s;
 }
 .status:hover {
-  box-shadow: var(--orbiq-shadow-md);
+  box-shadow:
+    0 0 0 1px var(--glass-ring),
+    inset 0 1px 0 var(--glass-highlight),
+    var(--orbiq-shadow-md);
+}
+.status-mini {
+  display: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  place-items: center;
+  align-self: center;
+  text-decoration: none;
 }
 .status-row {
   display: flex;
@@ -252,12 +246,18 @@ const setupNeeded = computed(() => {
   font-size: 11px;
 }
 @media (max-width: 860px) {
+  .brand-full,
   .nav-label,
-  .word,
   .ver,
   .status,
   .ver-foot {
     display: none;
+  }
+  .brand-compact {
+    display: block;
+  }
+  .status-mini {
+    display: grid;
   }
   .brand {
     justify-content: center;
@@ -266,6 +266,9 @@ const setupNeeded = computed(() => {
   .nav-item {
     justify-content: center;
     padding: 0;
+  }
+  .foot {
+    justify-content: center;
   }
 }
 </style>

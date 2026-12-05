@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Icon from './Icon.vue'
 import VoiceOrb from './VoiceOrb.vue'
 import Waveform from './Waveform.vue'
-import { store } from '../store'
+import { claimPlayback, store } from '../store'
 import { api } from '../lib/api'
 import { fmtTime } from '../lib/format'
 
@@ -44,6 +44,7 @@ function tick() {
   raf = playing.value ? requestAnimationFrame(tick) : 0
 }
 function onPlay() {
+  if (audio.value) claimPlayback(audio.value)
   playing.value = true
   if (!raf) raf = requestAnimationFrame(tick)
 }
@@ -102,7 +103,7 @@ onBeforeUnmount(() => {
       ></audio>
       <div class="who">
         <div class="orbs">
-          <VoiceOrb v-for="v in voices.slice(0, 3)" :key="v.id" :id="v.id" :size="34" :playing="playing" />
+          <VoiceOrb v-for="v in voices.slice(0, 3)" :key="v.id" :id="v.id" :name="v.name" :size="34" :playing="playing" />
         </div>
         <div class="meta">
           <div class="title" :title="title">{{ title || 'Untitled' }}</div>

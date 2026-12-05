@@ -39,7 +39,7 @@ function pick(id: string) {
   <Popover :open="open" :width="320" @close="open = false">
     <template #trigger>
       <button class="vchip" :class="{ compact }" type="button" @click="toggle">
-        <VoiceOrb :id="model" :size="compact ? 20 : 22" />
+        <VoiceOrb :id="model" :name="current?.name" :size="compact ? 20 : 22" />
         <span class="vname">{{ current?.name ?? 'Choose voice' }}</span>
         <span v-if="current && !compact" class="vlang">{{ langName(current.language) }}</span>
         <Icon name="chevron" :size="14" />
@@ -51,7 +51,7 @@ function pick(id: string) {
     </div>
     <div class="list scroll">
       <button v-for="v in list" :key="v.voice_id" class="row" :class="{ on: v.voice_id === model }" @click="pick(v.voice_id)">
-        <VoiceOrb :id="v.voice_id" :size="30" />
+        <VoiceOrb :id="v.voice_id" :name="v.name" :size="30" />
         <span class="row-main">
           <span class="row-name">{{ v.name }}</span>
           <span class="row-sub">{{ [langName(v.language), ...(v.tags ?? []).slice(0, 2)].join(' · ') }}</span>

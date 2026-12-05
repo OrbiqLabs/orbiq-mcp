@@ -4,14 +4,15 @@ import { reactive, watch } from 'vue'
 import {
   api,
   subscribe,
-  DEFAULT_PARAMS,
   type HistoryItem,
   type JobUpdate,
   type ModelSpec,
+  type SamplingSpec,
   type SpeechParams,
   type Status,
   type Voice,
 } from './lib/api'
+import { FALLBACK_SAMPLING, defaultParamsFrom, normalizeParams, normalizeSeed } from './lib/sampling'
 
 export interface EditorBlock {
   key: number
@@ -36,7 +37,9 @@ interface Draft {
 function loadDraft(): Draft {
   try {
     const d = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? '') as Draft
-    if (Array.isArray(d.blocks) && d.blocks.length && d.params) return d
+    if (Array.isArray(d.blocks) && d.blocks.length && d.params) {
+      return { ...d, params: normalizeParams(d.params, FALLBACK_SAMPLING) }
+    }
   } catch {
     /* first run */
   }
@@ -48,7 +51,7 @@ function loadDraft(): Draft {
         text: '[warmly] Welcome to Orbiq. Everything you hear is generated on your own GPU — [short pause] no cloud, no queue, no meter running. <emphasis>Try a tag</emphasis>, or add a second speaker for dialogue.',
       },
     ],
-    params: { ...DEFAULT_PARAMS },
+    params: defaultParamsFrom(FALLBACK_SAMPLING),
     randomSeed: true,
   }
 }
@@ -109,6 +112,21 @@ export function currentModel(): ModelSpec | null {
   return store.status?.readiness.model ?? null
 }
 
+/** The active model's sampling schema, falling back to Drama-3 defaults before status arrives. */
+export function currentSampling(): SamplingSpec {
+  const s = currentModel()?.sampling
+  return s?.params?.length ? s : FALLBACK_SAMPLING
+}
+
+let activeAudio: HTMLAudioElement | null = null
+/** Ensures only one audio element plays at a time across PlayerBar, VoicesView, and VoiceModal. */
+export function claimPlayback(el: HTMLAudioElement | null) {
+  if (activeAudio && activeAudio !== el) {
+    activeAudio.pause()
+  }
+  activeAudio = el
+}
+
 /** Display name of the configured model, e.g. "Drama-3"; generic until status loads. */
 export function modelName(): string {
   return currentModel()?.name ?? 'the model'
@@ -132,7 +150,11 @@ export function newBlock(voice_id = '', text = ''): EditorBlock {
 
 export async function refreshStatus() {
   try {
-    store.status = await api.status()
+    const st = await api.status()
+    store.status = st
+    if (st.readiness.model?.sampling?.params?.length) {
+      Object.assign(store.params, normalizeParams(store.params, st.readiness.model.sampling))
+    }
   } catch {
     store.connected = false
   }
@@ -158,6 +180,7 @@ export function play(item: HistoryItem, autoplay = true) {
 }
 
 let abort: AbortController | null = null
+let activeClientJobId = ''
 
 export async function generate() {
   if (store.generating) return
@@ -166,12 +189,18 @@ export async function generate() {
     .map((b) => ({ voice_id: b.voice_id, text: b.text.trim() }))
   if (!blocks.length) return toast('Write something first.', 'info')
   if (blocks.some((b) => !b.voice_id)) return toast('Pick a voice for every speaker.', 'info')
+  const spec = currentSampling()
+  const params = normalizeParams(store.params, spec)
+  if (!store.randomSeed) params.seed = normalizeSeed(params.seed, spec)
+  Object.assign(store.params, params)
+  const clientJobId = 'pg_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7)
+  activeClientJobId = clientJobId
   store.generating = true
-  store.job = { job_id: '', state: 'queued', done: 0, total: 0, started: performance.now() }
+  store.job = { job_id: '', client_job_id: clientJobId, state: 'queued', done: 0, total: 0, started: performance.now() }
   abort = new AbortController()
   try {
-    const r = await api.tts({ blocks, params: { ...store.params }, random_seed: store.randomSeed }, abort.signal)
-    if (store.randomSeed) store.params.seed = r.item.params.seed
+    const r = await api.tts({ blocks, params, random_seed: store.randomSeed, client_job_id: clientJobId }, abort.signal)
+    if (store.randomSeed) store.params.seed = normalizeSeed(r.item.params.seed, spec)
     play(r.item)
     store.historyVersion++
   } catch (e) {
@@ -179,6 +208,7 @@ export async function generate() {
   } finally {
     store.generating = false
     store.job = null
+    activeClientJobId = ''
     abort = null
   }
 }
@@ -210,8 +240,7 @@ export function startLive() {
           break
         case 'job': {
           const u = data as JobUpdate
-          if (store.generating && store.job && (!store.job.job_id || store.job.job_id === u.job_id)) {
-            if (!store.job.job_id && u.state !== 'queued') break
+          if (store.generating && store.job && activeClientJobId && u.client_job_id === activeClientJobId) {
             Object.assign(store.job, u)
           }
           break
