@@ -6,7 +6,7 @@ import VoiceOrb from '../components/VoiceOrb.vue'
 import VoiceModal from '../components/VoiceModal.vue'
 import { api, type Voice } from '../lib/api'
 import { langName, langCode, fmtTime } from '../lib/format'
-import { store, loadVoices, toast, newBlock } from '../store'
+import { store, loadVoices, toast, newBlock, claimPlayback } from '../store'
 
 const route = useRoute()
 const router = useRouter()
@@ -46,15 +46,17 @@ function preview(v: Voice) {
     audio.pause()
     return
   }
+  claimPlayback(audio)
   audio.src = api.voiceAudioURL(v.voice_id)
-  void audio.play().then(() => (playingId.value = v.voice_id))
+  void audio.play().then(() => (playingId.value = v.voice_id)).catch(() => {
+    playingId.value = ''
+  })
 }
 onBeforeUnmount(() => audio.pause())
 
 function use(v: Voice) {
   const b = store.blocks
-  if (b.length === 1 && !b[0].text.trim()) b[0].voice_id = v.voice_id
-  else if (b.length === 1) b[0].voice_id = v.voice_id
+  if (b.length === 1) b[0].voice_id = v.voice_id
   else b.push(newBlock(v.voice_id))
   void router.push('/')
 }
@@ -104,9 +106,18 @@ async function remove(v: Voice) {
       </template>
       <article v-for="v in list" :key="v.voice_id" class="vcard">
         <div class="vtop">
-          <button class="orbbtn" :title="playingId === v.voice_id ? 'Stop' : 'Preview reference'" @click="preview(v)">
-            <VoiceOrb :id="v.voice_id" :size="52" :playing="playingId === v.voice_id" />
+          <button
+            type="button"
+            class="orbbtn"
+            :class="{ playing: playingId === v.voice_id }"
+            :title="playingId === v.voice_id ? 'Stop preview' : 'Preview reference'"
+            @click="preview(v)"
+          >
+            <VoiceOrb :id="v.voice_id" :name="v.name" :size="52" :playing="playingId === v.voice_id" />
             <span class="ov"><Icon :name="playingId === v.voice_id ? 'pause' : 'play'" :size="16" /></span>
+            <span class="play-badge" aria-hidden="true">
+              <Icon :name="playingId === v.voice_id ? 'pause' : 'play'" :size="10" />
+            </span>
           </button>
           <div class="vmeta">
             <h3>{{ v.name }}</h3>
@@ -129,6 +140,12 @@ async function remove(v: Voice) {
           </button>
         </footer>
       </article>
+      <div v-if="store.voicesLoaded && !list.length && (q || lang)" class="empty-search">
+        <Icon name="search" :size="20" />
+        <strong>No voices match</strong>
+        <span class="muted">Try a different keyword or clear the active filter.</span>
+        <button type="button" class="btn sm" @click="((q = ''), (lang = ''))">Clear filters</button>
+      </div>
       <button v-if="store.voicesLoaded" class="vcard addcard" @click="modal = {}">
         <span class="plus"><Icon name="plus" :size="20" /></span>
         <strong>Clone a voice</strong>
@@ -250,8 +267,50 @@ async function remove(v: Voice) {
   opacity: 0;
   transition: opacity 0.15s;
 }
-.orbbtn:hover .ov {
+.orbbtn:hover .ov,
+.orbbtn:focus-visible .ov,
+.orbbtn.playing .ov {
   opacity: 1;
+}
+.play-badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--surface-solid);
+  color: var(--ink);
+  border: 1.5px solid var(--line-strong);
+  box-shadow: var(--orbiq-shadow-sm);
+  transition:
+    background-color 0.15s,
+    color 0.15s,
+    border-color 0.15s;
+}
+.orbbtn.playing .play-badge {
+  background: var(--primary);
+  color: var(--primary-ink);
+  border-color: var(--primary);
+}
+.empty-search {
+  grid-column: 1 / -1;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 28px 16px;
+  border-radius: 18px;
+  background: var(--surface-sunk);
+  border: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: 13px;
+  text-align: center;
+}
+.empty-search strong {
+  color: var(--ink);
+  font-size: 14px;
 }
 .vmeta h3 {
   font-size: 15px;

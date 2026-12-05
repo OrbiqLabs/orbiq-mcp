@@ -16,7 +16,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', esc))
     <div class="overlay" @pointerdown.self="emit('close')">
       <div class="dialog matte" role="dialog" aria-modal="true" :aria-label="title" :style="{ width: `min(${width}px, calc(100vw - 32px))` }">
         <header class="dh">
-          <h2 class="serif">{{ title }}</h2>
+          <h2>{{ title }}</h2>
           <button class="icon-btn" title="Close" @click="emit('close')"><Icon name="x" /></button>
         </header>
         <div class="db scroll"><slot /></div>
@@ -53,8 +53,9 @@ onBeforeUnmount(() => document.removeEventListener('keydown', esc))
   padding: 20px 20px 6px 24px;
 }
 .dh h2 {
-  font-size: 22px;
-  font-weight: 400;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }
 .db {
   padding: 10px 24px 8px;

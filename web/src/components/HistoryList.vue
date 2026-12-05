@@ -10,10 +10,12 @@ import { play, store, toast, newBlock, modelLabel } from '../store'
 import { useRouter } from 'vue-router'
 
 const props = withDefaults(defineProps<{ compact?: boolean; search?: string; highlightId?: string }>(), { compact: false, search: '' })
+const emit = defineEmits<{ reused: [] }>()
 const router = useRouter()
 const items = ref<HistoryItem[]>([])
 const total = ref(0)
 const loading = ref(true)
+const confirmDel = ref('')
 const limit = computed(() => (props.compact ? 20 : 40))
 
 async function load(reset = true) {
@@ -47,6 +49,12 @@ function voices(it: HistoryItem) {
   return [...m]
 }
 async function remove(it: HistoryItem) {
+  if (confirmDel.value !== it.id) {
+    confirmDel.value = it.id
+    window.setTimeout(() => confirmDel.value === it.id && (confirmDel.value = ''), 3000)
+    return
+  }
+  confirmDel.value = ''
   try {
     await api.deleteHistory(it.id)
     items.value = items.value.filter((x) => x.id !== it.id)
@@ -60,6 +68,7 @@ function reuse(it: HistoryItem) {
   store.blocks.splice(0, store.blocks.length, ...it.segments.map((s) => newBlock(s.voice_id, s.text)))
   Object.assign(store.params, it.params)
   store.randomSeed = false
+  emit('reused')
   void router.push('/')
   toast('Loaded into the editor with the same seed.', 'ok')
 }
@@ -83,7 +92,7 @@ function reuse(it: HistoryItem) {
       @click="play(it)"
     >
       <div class="orbs">
-        <VoiceOrb v-for="[id] in voices(it).slice(0, 2)" :key="id" :id="id" :size="compact ? 26 : 32" />
+        <VoiceOrb v-for="[id, name] in voices(it).slice(0, 2)" :key="id" :id="id" :name="name" :size="compact ? 26 : 32" />
       </div>
       <div class="body">
         <p class="txt" v-html="highlight(text(it))"></p>
@@ -99,9 +108,17 @@ function reuse(it: HistoryItem) {
         </div>
       </div>
       <div class="acts" @click.stop>
-        <button class="icon-btn sm" title="Load into editor" @click="reuse(it)"><Icon name="edit" :size="15" /></button>
+        <button type="button" class="icon-btn sm" title="Load into editor" @click="reuse(it)"><Icon name="edit" :size="15" /></button>
         <a class="icon-btn sm" :href="api.downloadURL(it.id)" title="Download"><Icon name="download" :size="15" /></a>
-        <button class="icon-btn sm" title="Delete" @click="remove(it)"><Icon name="trash" :size="15" /></button>
+        <button
+          type="button"
+          class="icon-btn sm"
+          :class="{ confirm: confirmDel === it.id }"
+          :title="confirmDel === it.id ? 'Click again to delete' : 'Delete'"
+          @click="remove(it)"
+        >
+          <Icon name="trash" :size="15" />
+        </button>
       </div>
     </article>
     <button v-if="!loading && items.length < total" class="btn sm more" @click="load(false)">Load more</button>
@@ -189,15 +206,17 @@ function reuse(it: HistoryItem) {
 .acts {
   display: flex;
   gap: 0;
-  opacity: 0;
+  opacity: 0.62;
   transition: opacity 0.15s;
 }
 .it:hover .acts,
-.it.on .acts {
+.it.on .acts,
+.it:focus-within .acts {
   opacity: 1;
 }
-.compact .acts .icon-btn:first-child {
-  display: none;
+.confirm {
+  background: rgb(181 70 47 / 0.14);
+  color: var(--danger);
 }
 .more {
   justify-self: center;

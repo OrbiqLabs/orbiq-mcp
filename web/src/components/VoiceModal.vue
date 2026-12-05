@@ -9,7 +9,7 @@ import { api, type Voice } from '../lib/api'
 import { prepareReference, MicRecorder, REF_MIN_S, REF_MAX_S, type PreparedClip } from '../lib/audio'
 import { LANGUAGES, fmtTime, langCode } from '../lib/format'
 import { readingScript } from '../lib/samples'
-import { loadVoices, toast } from '../store'
+import { claimPlayback, loadVoices, toast } from '../store'
 
 const props = defineProps<{ voice?: Voice }>()
 const emit = defineEmits<{ close: []; saved: [Voice] }>()
@@ -182,7 +182,7 @@ onBeforeUnmount(() => {
           <audio
             ref="audio"
             :src="clipURL"
-            @play="playing = true"
+            @play="((playing = true), audio && claimPlayback(audio))"
             @pause="playing = false"
             @ended="playing = false"
             @timeupdate="prog = audio!.currentTime / clip!.duration"
@@ -204,14 +204,14 @@ onBeforeUnmount(() => {
         </label>
 
         <div v-else class="recorder">
-          <p class="script serif">“{{ script }}”</p>
+          <p class="script">“{{ script }}”</p>
           <div class="rec-row">
             <button class="mic" :class="{ live: rec }" :style="{ '--lvl': level }" @click="rec ? stopRec() : startRec()">
               <Icon :name="rec ? 'stop' : 'mic'" :size="22" />
             </button>
             <div class="rec-info">
               <strong>{{ rec ? 'Recording… read the text above' : preparing ? 'Preparing…' : 'Press to record' }}</strong>
-              <span class="muted tabular">{{ rec ? `${fmtTime(recSecs)} / 0:${REF_MAX_S}` : 'Quiet room, normal speaking voice.' }}</span>
+              <span class="muted tabular">{{ rec ? `${fmtTime(recSecs)} / ${fmtTime(REF_MAX_S)}` : 'Quiet room, normal speaking voice.' }}</span>
             </div>
           </div>
         </div>
@@ -332,8 +332,9 @@ onBeforeUnmount(() => {
 }
 .script {
   margin: 0;
-  font-size: 17px;
-  line-height: 1.55;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.6;
   color: var(--ink);
 }
 .rec-row {

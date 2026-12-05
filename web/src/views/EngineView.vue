@@ -151,7 +151,13 @@ onBeforeUnmount(() => clearInterval(logTimer))
       <!-- status -->
       <section class="matte card sec hero">
         <div class="hero-main">
-          <span class="big-dot" :class="state"></span>
+          <span class="status-badge" :class="state" aria-hidden="true">
+            <Icon
+              :name="state === 'ready' || state === 'external' ? 'check' : state === 'starting' ? 'refresh' : state === 'error' ? 'alert' : 'power'"
+              :size="20"
+              :class="{ spin: state === 'starting' }"
+            />
+          </span>
           <div>
             <div class="eyebrow">Status</div>
             <div class="hero-state">{{ stateText }}</div>
@@ -201,7 +207,7 @@ onBeforeUnmount(() => clearInterval(logTimer))
       <section v-if="!installed || setup?.running || setup?.error" class="matte card sec">
         <div class="sec-head">
           <div>
-            <h2 class="serif">Set up Orbiq</h2>
+            <h2>Set up Orbiq</h2>
             <p class="muted small">
               Downloads<template v-if="downloadGB"> about {{ downloadGB }} GB</template> once (engine, {{ model?.name ?? 'model' }} {{ r?.quant }} weights) into
               <code>{{ r?.data_dir }}</code>. Resumable and checksum-verified.
@@ -237,7 +243,7 @@ onBeforeUnmount(() => clearInterval(logTimer))
       <section class="matte card sec">
         <div class="sec-head">
           <div>
-            <h2 class="serif">Connect an MCP client</h2>
+            <h2>Connect an MCP client</h2>
             <p class="muted small">Tools: text_to_speech, text_to_dialogue, search_voices, voice_clone, … with an inline audio player (MCP App).</p>
           </div>
         </div>
@@ -264,13 +270,13 @@ onBeforeUnmount(() => clearInterval(logTimer))
       <!-- config -->
       <section v-if="cfg" class="matte card sec">
         <div class="sec-head">
-          <h2 class="serif">Configuration</h2>
+          <h2>Configuration</h2>
           <button class="btn dark sm" :disabled="!dirty || busy" @click="saveCfg">Save</button>
         </div>
         <div class="cfg" @input="dirty = true">
           <label class="field">
             <span class="label">Model</span>
-            <select v-model="cfg.model" class="input" @change="dirty = true">
+            <select v-model="cfg.model" class="select" @change="dirty = true">
               <option v-for="m in catalog" :key="m.id" :value="m.id">{{ m.name }} — {{ m.vendor }} · {{ m.params }}</option>
             </select>
             <span class="hint">{{ catalog.find((m) => m.id === cfg?.model)?.summary }} Changing it resets the quant and directory; run setup to download.</span>
@@ -315,7 +321,7 @@ onBeforeUnmount(() => clearInterval(logTimer))
       <!-- logs -->
       <section class="matte card sec">
         <div class="sec-head">
-          <h2 class="serif">Engine log</h2>
+          <h2>Engine log</h2>
           <span class="muted small">{{ logs.length }} lines</span>
         </div>
         <div ref="logBox" class="logs scroll">
@@ -353,8 +359,9 @@ onBeforeUnmount(() => clearInterval(logTimer))
   gap: 16px;
 }
 .sec h2 {
-  font-size: 20px;
-  font-weight: 400;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }
 .sec-head {
   display: flex;
@@ -376,31 +383,46 @@ onBeforeUnmount(() => clearInterval(logTimer))
   align-items: center;
   gap: 16px;
 }
-.big-dot {
+.status-badge {
   width: 44px;
   height: 44px;
-  border-radius: 50%;
+  border-radius: 14px;
   flex: none;
-  background: radial-gradient(circle at 35% 30%, #e8e8e0, #9a9f8c);
-  box-shadow: inset 0 -3px 6px rgb(0 0 0 / 0.15);
+  display: grid;
+  place-items: center;
+  background: var(--surface-sunk);
+  border: 1px solid var(--line-strong);
+  color: var(--ink-3);
 }
-.big-dot.ready,
-.big-dot.external {
-  background: radial-gradient(circle at 35% 30%, #e7f2b8, #6a9029 60%, #3f5719);
-  box-shadow:
-    inset 0 -3px 6px rgb(0 0 0 / 0.2),
-    0 0 0 6px rgb(106 144 41 / 0.14);
+.status-badge.ready,
+.status-badge.external {
+  background: var(--accent-soft);
+  border-color: rgb(105 148 42 / 0.28);
+  color: var(--ok);
+  box-shadow: 0 0 0 4px rgb(105 148 42 / 0.1);
 }
-.big-dot.starting {
-  background: radial-gradient(circle at 35% 30%, #f7e6b8, #c99a3a 60%, #8b6420);
-  animation: pulse 1.4s ease-in-out infinite;
+.status-badge.starting {
+  background: var(--warn-soft);
+  border-color: rgb(181 126 31 / 0.28);
+  color: var(--warn);
 }
-.big-dot.error {
-  background: radial-gradient(circle at 35% 30%, #f5c4b5, #b5462f 60%, #7a2a1a);
+.status-badge.error {
+  background: rgb(181 70 47 / 0.12);
+  border-color: rgb(181 70 47 / 0.28);
+  color: var(--danger);
+}
+.spin {
+  animation: spin 1.2s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 .hero-state {
-  font-family: var(--font-serif);
-  font-size: 24px;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
   line-height: 1.2;
 }
 .stats {
