@@ -24,12 +24,12 @@ body {
   position: absolute;
   inset: 0;
   background-image: var(--grain);
-  opacity: 0.55;
-  mix-blend-mode: multiply;
+  opacity: 0.22;
+  mix-blend-mode: overlay;
 }
 :root[data-theme='dark'] .backdrop::after {
   mix-blend-mode: soft-light;
-  opacity: 0.9;
+  opacity: 0.28;
 }
 
 h1,
@@ -40,11 +40,11 @@ h3 {
 }
 
 .page-title {
-  font-family: var(--font-serif);
-  font-size: 30px;
+  font-family: var(--font-sans);
+  font-size: 26px;
   line-height: 1.15;
-  letter-spacing: -0.015em;
-  font-weight: 400;
+  letter-spacing: -0.025em;
+  font-weight: 500;
 }
 
 .muted {
@@ -116,11 +116,11 @@ h3 {
   background: var(--btn-dark);
   color: var(--btn-dark-ink);
   border-color: transparent;
-  box-shadow: var(--shadow-sm), inset 0 1px 0 rgb(255 255 255 / 0.08);
+  box-shadow: var(--orbiq-shadow-sm), inset 0 1px 0 rgb(255 255 255 / 0.08);
 }
 .btn.dark:hover:not(:disabled) {
   background: var(--btn-dark);
-  box-shadow: var(--shadow-md), inset 0 1px 0 rgb(255 255 255 / 0.1);
+  box-shadow: var(--orbiq-shadow-md), inset 0 1px 0 rgb(255 255 255 / 0.1);
 }
 .btn.primary {
   background: var(--primary);
@@ -264,7 +264,10 @@ h3 {
 /* card */
 .card {
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
+  box-shadow:
+    0 0 0 1px var(--glass-ring),
+    inset 0 1px 0 var(--glass-highlight),
+    var(--orbiq-shadow-sm);
 }
 
 /* segmented control */
@@ -294,7 +297,7 @@ h3 {
 .seg button.on {
   background: var(--surface-solid);
   color: var(--ink);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--orbiq-shadow-sm);
 }
 
 /* toggle */

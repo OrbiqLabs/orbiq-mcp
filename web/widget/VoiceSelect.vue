@@ -110,7 +110,7 @@ function pick(id: string) {
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--surface-solid);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--orbiq-shadow-md);
   overflow: hidden;
 }
 .search {

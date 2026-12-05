@@ -57,7 +57,7 @@ onBeforeUnmount(() => {
   top: calc(100% + 6px);
   z-index: 40;
   border-radius: 16px;
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--orbiq-shadow-lg);
   background-color: var(--surface-2);
   padding: 6px;
   max-height: min(420px, 70vh);

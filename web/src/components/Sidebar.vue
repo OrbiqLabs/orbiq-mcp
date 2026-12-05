@@ -171,7 +171,7 @@ const setupNeeded = computed(() => {
 .nav-item.router-link-exact-active {
   background: var(--surface-2);
   color: var(--ink);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--orbiq-shadow-sm);
 }
 .nav-item.router-link-exact-active :deep(.icon) {
   color: var(--primary);
@@ -196,7 +196,7 @@ const setupNeeded = computed(() => {
   transition: box-shadow 0.15s;
 }
 .status:hover {
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--orbiq-shadow-md);
 }
 .status-row {
   display: flex;

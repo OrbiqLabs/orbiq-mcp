@@ -319,7 +319,7 @@ onBeforeUnmount(() => {
 .seg button.on {
   background: var(--surface-2);
   color: var(--ink);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--orbiq-shadow-sm);
 }
 .drop {
   display: grid;

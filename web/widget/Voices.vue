@@ -225,7 +225,7 @@ onMounted(() => {
   border-color: var(--line-strong);
 }
 .row.open {
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--orbiq-shadow-sm);
 }
 .main {
   display: flex;

@@ -313,7 +313,7 @@ onBeforeUnmount(() => cancelAnimationFrame(raf))
   background: var(--btn-dark);
   color: var(--btn-dark-ink);
   cursor: pointer;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--orbiq-shadow-sm);
   transition: transform 0.12s;
 }
 .play:active:not(:disabled) {

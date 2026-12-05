@@ -292,7 +292,7 @@ onBeforeUnmount(() => {
   height: 42px;
   border-radius: 50%;
   background: var(--surface-2);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--orbiq-shadow-sm);
   margin-bottom: 4px;
 }
 .clip {

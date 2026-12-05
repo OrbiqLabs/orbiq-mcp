@@ -14,12 +14,15 @@ body {
   isolation: isolate;
   overflow: hidden;
   border-radius: 18px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--glass-border);
   padding: 14px 16px;
   display: grid;
   gap: 12px;
   background: var(--mesh), var(--surface-solid);
-  box-shadow: var(--shadow-sm);
+  box-shadow:
+    0 0 0 1px var(--glass-ring),
+    inset 0 1px 0 var(--glass-highlight),
+    var(--orbiq-shadow-sm);
 }
 .w-card::before {
   content: '';
@@ -27,13 +30,13 @@ body {
   inset: 0;
   z-index: -1;
   background-image: var(--grain);
-  opacity: 0.45;
-  mix-blend-mode: multiply;
+  opacity: 0.2;
+  mix-blend-mode: overlay;
   pointer-events: none;
 }
 :root[data-theme='dark'] .w-card::before {
   mix-blend-mode: soft-light;
-  opacity: 0.8;
+  opacity: 0.28;
 }
 
 .w-btn {

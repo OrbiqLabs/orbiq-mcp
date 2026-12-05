@@ -34,7 +34,7 @@ import { store, dismissToast } from '../store'
   color: var(--btn-dark-ink);
   font-size: 13px;
   line-height: 1.45;
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--orbiq-shadow-lg);
   cursor: pointer;
 }
 .toast :deep(.icon) {

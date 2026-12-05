@@ -217,13 +217,13 @@ async function remove(v: Voice) {
   border-radius: 18px;
   background: var(--surface-2);
   border: 1px solid var(--line);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--orbiq-shadow-sm);
   transition:
     box-shadow 0.2s,
     transform 0.2s;
 }
 .vcard:hover {
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--orbiq-shadow-md);
   transform: translateY(-1px);
 }
 .vtop {
@@ -329,7 +329,7 @@ async function remove(v: Voice) {
   height: 44px;
   border-radius: 50%;
   background: var(--surface-2);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--orbiq-shadow-sm);
   margin-bottom: 4px;
 }
 </style>

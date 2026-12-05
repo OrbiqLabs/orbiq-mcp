@@ -83,7 +83,7 @@ function pick(id: string) {
 }
 .vchip:hover {
   border-color: var(--line-strong);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--orbiq-shadow-sm);
 }
 .vchip.compact {
   height: 28px;

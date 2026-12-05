@@ -1,109 +1,116 @@
-/* Orbiq design tokens — avocado mesh, matte grain, quiet type. Shared by the playground and the MCP App player. */
+/* Orbiq design tokens — milky-avocado mesh, crisp frosted glass, pure geometric type. Shared by Playground and MCP App views. */
 
 :root {
   --font-sans: 'Be Vietnam Pro', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-serif: 'Newsreader', ui-serif, Georgia, 'Times New Roman', serif;
   --font-mono: ui-monospace, 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
 
   /* avocado scale */
-  --av-950: #161d08;
-  --av-900: #24300e;
-  --av-800: #314214;
-  --av-700: #3f5719;
-  --av-600: #52731f;
-  --av-500: #6a9029;
-  --av-400: #8db04a;
-  --av-300: #b7cf7a;
-  --av-200: #d6e4a8;
-  --av-100: #e8efcb;
-  --av-50: #f3f6e4;
-  --pit: #8b5d36;
-  --cream: #f5eed6;
-  --apricot: #efc99a;
+  --av-950: #141c09;
+  --av-900: #1f2d0d;
+  --av-800: #2e4214;
+  --av-700: #3d571a;
+  --av-600: #4f7320;
+  --av-500: #69942a;
+  --av-400: #8cb34a;
+  --av-300: #b5d17c;
+  --av-200: #d6e6b2;
+  --av-100: #e9f2d2;
+  --av-50: #f3f6e9;
 
-  --bg: #eceee0;
-  --ink: #1b2012;
-  --ink-2: #4a523c;
-  --ink-3: #7b836c;
-  --ink-4: #a5ab97;
-  --line: rgb(38 50 18 / 0.1);
-  --line-strong: rgb(38 50 18 / 0.18);
-  --surface: rgb(251 251 244 / 0.7);
-  --surface-2: rgb(255 255 250 / 0.86);
-  --surface-sunk: rgb(232 236 214 / 0.55);
-  --surface-solid: #fafaf3;
+  --bg: #f3f6e9;
+  --ink: #1b2513;
+  --ink-2: #46533b;
+  --ink-3: #6f7d62;
+  --ink-4: #9ca890;
+  --line: rgb(27 37 19 / 0.08);
+  --line-strong: rgb(27 37 19 / 0.15);
+  --glass-border: rgb(255 255 255 / 0.78);
+  --glass-ring: rgb(27 37 19 / 0.06);
+  --glass-highlight: rgb(255 255 255 / 0.9);
+  --surface: linear-gradient(145deg, rgb(255 255 252 / 0.78) 0%, rgb(251 253 245 / 0.62) 100%);
+  --surface-2: rgb(255 255 252 / 0.88);
+  --surface-sunk: rgb(228 237 206 / 0.48);
+  --surface-solid: #fafcf5;
   --primary: var(--av-600);
-  --primary-ink: #fbfcf4;
-  --accent-soft: var(--av-100);
-  --btn-dark: #1c2213;
-  --btn-dark-ink: #f4f6e8;
+  --primary-ink: #fbfcf6;
+  --accent-soft: rgb(105 148 42 / 0.13);
+  --btn-dark: #1b2513;
+  --btn-dark-ink: #f4f7ea;
   --danger: #b5462f;
-  --ok: #4f8a2b;
-  --warn: #b8862a;
-  --shadow-sm: 0 1px 2px rgb(30 40 10 / 0.06), 0 1px 1px rgb(30 40 10 / 0.04);
-  --shadow-md: 0 8px 24px -10px rgb(30 40 10 / 0.22), 0 2px 6px rgb(30 40 10 / 0.06);
-  --shadow-lg: 0 28px 60px -24px rgb(30 40 10 / 0.35), 0 6px 18px rgb(30 40 10 / 0.08);
+  --ok: #4b8a28;
+  --warn: #b57e1f;
+  --warn-soft: rgb(181 126 31 / 0.13);
+  --warn-ink: #7f540e;
+  --orbiq-shadow-sm: 0 1px 2px rgb(34 52 16 / 0.06), 0 1px 1px rgb(34 52 16 / 0.03);
+  --orbiq-shadow-md: 0 10px 28px -12px rgb(38 60 18 / 0.18), 0 2px 6px rgb(34 52 16 / 0.05);
+  --orbiq-shadow-lg: 0 24px 60px -20px rgb(38 60 18 / 0.24), 0 4px 16px rgb(34 52 16 / 0.07);
   --radius-sm: 8px;
   --radius: 12px;
   --radius-lg: 18px;
-  --radius-xl: 24px;
+  --radius-xl: 22px;
 
   /* tag highlight colours */
-  --tag-dir-bg: rgb(106 144 41 / 0.16);
-  --tag-dir-ink: #3f5719;
-  --tag-sfx-bg: rgb(239 201 154 / 0.45);
-  --tag-sfx-ink: #7a4b22;
-  --tag-scope-bg: rgb(112 120 190 / 0.14);
-  --tag-scope-ink: #4a4f8f;
-  --tag-spk-bg: rgb(139 93 54 / 0.14);
-  --tag-spk-ink: #6d4626;
+  --tag-dir-bg: rgb(105 148 42 / 0.15);
+  --tag-dir-ink: #385216;
+  --tag-sfx-bg: rgb(217 166 96 / 0.26);
+  --tag-sfx-ink: #784b18;
+  --tag-scope-bg: rgb(102 114 196 / 0.14);
+  --tag-scope-ink: #434a8d;
+  --tag-spk-bg: rgb(132 95 58 / 0.14);
+  --tag-spk-ink: #6a4726;
 
-  /* fractal grain tiles (alpha-only noise, so they tint whatever is underneath) */
-  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n' x='0' y='0'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.78' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .1 0 0 0 0 .13 0 0 0 0 .05 0 0 0 .62 -.12'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  --grain-fine: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n' x='0' y='0'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .1 0 0 0 0 .12 0 0 0 0 .05 0 0 0 .34 -.08'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  /* single monochrome matte grain tile for subtle paper/glass tactility on backdrop only */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n' x='0' y='0'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 
   --mesh:
-    radial-gradient(62% 52% at 8% 4%, rgb(206 225 146 / 0.95) 0%, transparent 62%),
-    radial-gradient(48% 44% at 92% 6%, rgb(245 232 196 / 0.95) 0%, transparent 64%),
-    radial-gradient(58% 56% at 86% 94%, rgb(176 204 112 / 0.75) 0%, transparent 62%),
-    radial-gradient(46% 42% at 14% 96%, rgb(236 228 190 / 0.9) 0%, transparent 62%),
-    radial-gradient(38% 34% at 52% 48%, rgb(240 244 222 / 0.7) 0%, transparent 70%);
+    radial-gradient(56% 48% at 10% 8%, rgb(186 212 142 / 0.72) 0%, transparent 64%),
+    radial-gradient(50% 46% at 90% 10%, rgb(252 254 244 / 0.85) 0%, transparent 62%),
+    radial-gradient(54% 52% at 86% 88%, rgb(198 222 156 / 0.72) 0%, transparent 64%),
+    radial-gradient(48% 44% at 16% 90%, rgb(160 196 116 / 0.48) 0%, transparent 64%),
+    radial-gradient(42% 38% at 52% 46%, rgb(255 255 250 / 0.55) 0%, transparent 72%);
 
   color-scheme: light;
 }
 
 :root[data-theme='dark'] {
-  --bg: #11150b;
-  --ink: #eaeedb;
-  --ink-2: #b8bfa4;
-  --ink-3: #868d74;
-  --ink-4: #5d644d;
-  --line: rgb(220 235 180 / 0.08);
-  --line-strong: rgb(220 235 180 / 0.15);
-  --surface: rgb(30 37 20 / 0.66);
-  --surface-2: rgb(36 44 24 / 0.86);
-  --surface-sunk: rgb(14 18 8 / 0.5);
-  --surface-solid: #1b2112;
+  --bg: #0f140a;
+  --ink: #eef2e2;
+  --ink-2: #b6bfa0;
+  --ink-3: #858f71;
+  --ink-4: #5a6349;
+  --line: rgb(220 236 184 / 0.09);
+  --line-strong: rgb(220 236 184 / 0.16);
+  --glass-border: rgb(224 240 190 / 0.12);
+  --glass-ring: rgb(0 0 0 / 0.35);
+  --glass-highlight: rgb(232 246 202 / 0.08);
+  --surface: linear-gradient(145deg, rgb(32 40 22 / 0.76) 0%, rgb(21 27 14 / 0.68) 100%);
+  --surface-2: rgb(34 43 23 / 0.88);
+  --surface-sunk: rgb(14 19 9 / 0.52);
+  --surface-solid: #181f11;
   --primary: var(--av-400);
   --primary-ink: #10150a;
-  --accent-soft: rgb(141 176 74 / 0.16);
-  --btn-dark: #e6ecd0;
-  --btn-dark-ink: #151a0c;
-  --tag-dir-bg: rgb(141 176 74 / 0.2);
-  --tag-dir-ink: #c5dc8c;
-  --tag-sfx-bg: rgb(239 201 154 / 0.16);
+  --accent-soft: rgb(140 179 74 / 0.16);
+  --btn-dark: #eaf0d8;
+  --btn-dark-ink: #141a0b;
+  --warn: #d8a645;
+  --warn-soft: rgb(216 166 69 / 0.16);
+  --warn-ink: #f0ca78;
+  --tag-dir-bg: rgb(140 179 74 / 0.2);
+  --tag-dir-ink: #c6de8e;
+  --tag-sfx-bg: rgb(235 196 144 / 0.16);
   --tag-sfx-ink: #efc99a;
   --tag-scope-bg: rgb(150 158 230 / 0.16);
-  --tag-scope-ink: #b9bdf2;
+  --tag-scope-ink: #bcc0f4;
   --tag-spk-bg: rgb(200 150 100 / 0.16);
   --tag-spk-ink: #dfb48a;
-  --shadow-md: 0 10px 28px -12px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.3);
-  --shadow-lg: 0 30px 70px -24px rgb(0 0 0 / 0.75), 0 6px 18px rgb(0 0 0 / 0.35);
+  --orbiq-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.32);
+  --orbiq-shadow-md: 0 12px 30px -12px rgb(0 0 0 / 0.58), 0 2px 6px rgb(0 0 0 / 0.28);
+  --orbiq-shadow-lg: 0 28px 66px -22px rgb(0 0 0 / 0.74), 0 6px 18px rgb(0 0 0 / 0.36);
   --mesh:
-    radial-gradient(60% 50% at 6% 2%, rgb(82 115 31 / 0.55) 0%, transparent 62%),
-    radial-gradient(46% 42% at 94% 8%, rgb(110 84 46 / 0.32) 0%, transparent 64%),
-    radial-gradient(58% 56% at 88% 96%, rgb(63 87 25 / 0.55) 0%, transparent 62%),
-    radial-gradient(44% 40% at 12% 98%, rgb(52 64 28 / 0.6) 0%, transparent 62%);
+    radial-gradient(56% 48% at 8% 4%, rgb(82 118 32 / 0.42) 0%, transparent 62%),
+    radial-gradient(46% 42% at 92% 10%, rgb(118 148 56 / 0.18) 0%, transparent 64%),
+    radial-gradient(56% 54% at 88% 92%, rgb(62 92 24 / 0.44) 0%, transparent 62%),
+    radial-gradient(44% 40% at 14% 94%, rgb(46 66 22 / 0.46) 0%, transparent 62%);
   color-scheme: dark;
 }
 
@@ -139,7 +146,7 @@ select {
 }
 
 ::selection {
-  background: rgb(141 176 74 / 0.35);
+  background: rgb(140 179 74 / 0.32);
 }
 
 :focus-visible {
@@ -147,19 +154,15 @@ select {
   outline-offset: 2px;
 }
 
-/* the matte, grainy surface */
+/* crisp frosted glass surface — no duplicate grain layer */
 .matte {
-  background-color: var(--surface);
-  background-image: var(--grain-fine);
-  border: 1px solid var(--line);
-  backdrop-filter: blur(20px) saturate(1.15);
-  -webkit-backdrop-filter: blur(20px) saturate(1.15);
-}
-
-.serif {
-  font-family: var(--font-serif);
-  font-optical-sizing: auto;
-  letter-spacing: -0.01em;
+  background: var(--surface);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    0 0 0 1px var(--glass-ring),
+    inset 0 1px 0 var(--glass-highlight);
+  backdrop-filter: blur(24px) saturate(1.25);
+  -webkit-backdrop-filter: blur(24px) saturate(1.25);
 }
 
 .tabular {

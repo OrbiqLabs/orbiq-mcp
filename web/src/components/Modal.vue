@@ -43,7 +43,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', esc))
   flex-direction: column;
   border-radius: var(--radius-xl);
   background-color: var(--surface-2);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--orbiq-shadow-lg);
   animation: rise 0.22s cubic-bezier(0.2, 0.8, 0.3, 1.05);
 }
 .dh {

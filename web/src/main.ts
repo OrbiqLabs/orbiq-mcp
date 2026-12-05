@@ -1,12 +1,11 @@
 import { createApp } from 'vue'
 import { createRouter, createWebHashHistory } from 'vue-router'
 
+import '@fontsource/be-vietnam-pro/300.css'
 import '@fontsource/be-vietnam-pro/400.css'
 import '@fontsource/be-vietnam-pro/500.css'
 import '@fontsource/be-vietnam-pro/600.css'
-import '@fontsource/newsreader/400.css'
-import '@fontsource/newsreader/400-italic.css'
-import '@fontsource/newsreader/500.css'
+import '@fontsource/be-vietnam-pro/700.css'
 import './styles/tokens.css'
 import './styles/app.css'
 
