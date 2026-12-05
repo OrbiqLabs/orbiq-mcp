@@ -1,17 +1,16 @@
-// Deterministic mesh-gradient "orb" for a voice: every id gets its own blend of avocado,
-// sage, cream, apricot and pit tones, positioned by a small hash-seeded PRNG.
+// Deterministic botanical mesh-gradient avatar & initials for voices.
 
 const PALETTE = [
-  ['#eef5c4', '#8db04a', '#2f4313'],
-  ['#fbe7c6', '#e0a868', '#52731f'],
-  ['#f3f0dc', '#b7cf7a', '#8b5d36'],
-  ['#dff0e4', '#6fae8c', '#24452f'],
-  ['#f6dcc8', '#c98f6b', '#3f5719'],
-  ['#e9f0c0', '#c9c25a', '#5e4a1f'],
-  ['#e6e9f2', '#9fb3a0', '#3a4f2a'],
-  ['#fff1cf', '#d6b04a', '#6a9029'],
-  ['#e3f1cf', '#a3c45a', '#7a3f22'],
-  ['#efe3d2', '#a8916b', '#2e3a1a'],
+  ['#dbeea4', '#6f9b32', '#263a11'],
+  ['#f7dfbc', '#d48d4e', '#4f5f1e'],
+  ['#d4ecd9', '#4f9975', '#1d4030'],
+  ['#d7e5f2', '#5c84aa', '#233b56'],
+  ['#f2d8d0', '#c46c59', '#4a261f'],
+  ['#e8ecbc', '#9eb144', '#394a17'],
+  ['#e4ddf2', '#8274b8', '#332b54'],
+  ['#f6e7b8', '#c59d3a', '#4d4117'],
+  ['#d6ecea', '#4c9492', '#1d4144'],
+  ['#ebd9c8', '#9e7556', '#3a2d1b'],
 ]
 
 function hash(s: string): number {
@@ -41,13 +40,27 @@ export function orbBackground(id: string): string {
   if (hit) return hit
   const r = rng(hash(id))
   const [light, mid, deep] = PALETTE[Math.floor(r() * PALETTE.length)]
-  const p = () => `${Math.round(15 + r() * 70)}% ${Math.round(15 + r() * 70)}%`
+  const p = () => `${Math.round(18 + r() * 64)}% ${Math.round(18 + r() * 64)}%`
   const angle = Math.round(r() * 360)
   const bg = [
-    `radial-gradient(circle at ${p()}, ${light} 0%, transparent 46%)`,
-    `radial-gradient(circle at ${p()}, ${deep} 0%, transparent 58%)`,
-    `linear-gradient(${angle}deg, ${mid} 0%, ${light} 48%, ${deep} 100%)`,
+    `radial-gradient(circle at ${p()}, ${light} 0%, transparent 48%)`,
+    `radial-gradient(circle at ${p()}, ${deep} 0%, transparent 60%)`,
+    `linear-gradient(${angle}deg, ${mid} 0%, ${light} 44%, ${deep} 100%)`,
   ].join(',')
   cache.set(id, bg)
   return bg
+}
+
+/** 1-2 crisp uppercase initials from a voice display name (Unicode / Vietnamese / CJK safe). */
+export function voiceInitials(name?: string): string {
+  if (!name) return ''
+  const tokens = name
+    .normalize('NFC')
+    .trim()
+    .split(/\s+/)
+    .map((tok) => tok.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''))
+    .filter((tok) => /[\p{L}\p{N}]/u.test(tok))
+  if (!tokens.length) return ''
+  const picks = tokens.slice(0, 2).map((tok) => Array.from(tok)[0] ?? '')
+  return picks.join('').toLocaleUpperCase()
 }

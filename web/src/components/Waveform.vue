@@ -11,6 +11,8 @@ const emit = defineEmits<{ seek: [fraction: number] }>()
 const canvas = ref<HTMLCanvasElement>()
 const hover = ref(-1)
 let ro: ResizeObserver | undefined
+let mo: MutationObserver | undefined
+let mq: MediaQueryList | undefined
 let width = 0
 let raf = 0
 
@@ -100,12 +102,15 @@ onMounted(() => {
     schedule()
   })
   ro.observe(canvas.value!)
-  const mq = window.matchMedia('(prefers-color-scheme: dark)')
+  mq = window.matchMedia('(prefers-color-scheme: dark)')
   mq.addEventListener?.('change', schedule)
-  new MutationObserver(schedule).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style'] })
+  mo = new MutationObserver(schedule)
+  mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style'] })
 })
 onBeforeUnmount(() => {
   ro?.disconnect()
+  mo?.disconnect()
+  mq?.removeEventListener?.('change', schedule)
   cancelAnimationFrame(raf)
 })
 watch(() => [props.peaks, props.progress, props.height], schedule)
