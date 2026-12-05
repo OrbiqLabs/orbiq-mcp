@@ -100,7 +100,7 @@ export function paramCaution(spec: ParamSpec, value: number): string {
 
 export function normalizeSeed(seed: number, spec: SamplingSpec = FALLBACK_SAMPLING): number {
   const minSeed = Math.max(1, spec.seed_min || 1)
-  if (!Number.isFinite(seed) || seed < minSeed) return DEFAULT_SEED
+  if (!Number.isFinite(seed) || seed < minSeed) return Math.max(minSeed, DEFAULT_SEED)
   return Math.floor(seed)
 }
 
@@ -118,10 +118,16 @@ export function defaultParamsFrom(spec: SamplingSpec = FALLBACK_SAMPLING): Speec
   return out
 }
 
+function parseFinite(v: unknown): number {
+  if (v === null || v === undefined) return Number.NaN
+  if (typeof v === 'string' && !v.trim()) return Number.NaN
+  return Number(v)
+}
+
 export function normalizeParams(params: SpeechParams, spec: SamplingSpec = FALLBACK_SAMPLING): SpeechParams {
   const out: SpeechParams = { ...defaultParamsFrom(spec), ...params }
   for (const p of spec.params) {
-    const raw = Number(out[p.key])
+    const raw = parseFinite(out[p.key])
     if (!Number.isFinite(raw)) {
       out[p.key] = p.default
       continue
@@ -129,6 +135,6 @@ export function normalizeParams(params: SpeechParams, spec: SamplingSpec = FALLB
     const clamped = Math.min(p.max, Math.max(p.min, raw))
     out[p.key] = p.digits === 0 ? Math.round(clamped) : Number(clamped.toFixed(p.digits))
   }
-  out.seed = normalizeSeed(Number(out.seed), spec)
+  out.seed = normalizeSeed(parseFinite(out.seed), spec)
   return out
 }

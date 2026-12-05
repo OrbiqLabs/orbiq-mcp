@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Inline studio: multi-speaker script with highlighted audio tags, a voice per block,
 // a tag palette, model-driven API-accurate sampling controls with inline tooltips, and takes.
-import { computed, nextTick, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onActivated, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import Icon from '../src/components/Icon.vue'
 import InfoTip from '../src/components/InfoTip.vue'
 import Slider from '../src/components/Slider.vue'
@@ -94,7 +94,7 @@ async function refreshStudioMeta() {
     if (r.model) model.value = r.model
     Object.assign(params, normalizeParams(params, sampling.value))
   } catch (e) {
-    error.value = (e as Error).message
+    if (!voices.value.length) error.value = (e as Error).message
   }
 }
 
@@ -219,6 +219,7 @@ function share(t: Take) {
   void say(`I made this take in the Orbiq studio (history_id ${t.id}, ${t.label}): "${t.text}"`)
 }
 
+let activatedOnce = false
 onMounted(async () => {
   if (!voices.value.length || !model.value) {
     await refreshStudioMeta()
@@ -226,6 +227,13 @@ onMounted(async () => {
   seedBlocks()
   await nextTick()
   areas.value.forEach(grow)
+})
+onActivated(() => {
+  if (!activatedOnce) {
+    activatedOnce = true
+    return
+  }
+  void refreshStudioMeta()
 })
 </script>
 
@@ -466,6 +474,7 @@ onMounted(async () => {
 .sliders {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 14px 18px;
 }
 .seed-box {

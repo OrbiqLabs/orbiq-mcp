@@ -6,7 +6,8 @@ import VoiceOrb from './VoiceOrb.vue'
 import { api, type HistoryItem } from '../lib/api'
 import { fmtAgo, fmtTime } from '../lib/format'
 import { highlight } from '../lib/tags'
-import { play, store, toast, newBlock, modelLabel } from '../store'
+import { normalizeParams } from '../lib/sampling'
+import { currentSampling, play, store, toast, newBlock, modelLabel } from '../store'
 import { useRouter } from 'vue-router'
 
 const props = withDefaults(defineProps<{ compact?: boolean; search?: string; highlightId?: string }>(), { compact: false, search: '' })
@@ -66,7 +67,7 @@ async function remove(it: HistoryItem) {
 }
 function reuse(it: HistoryItem) {
   store.blocks.splice(0, store.blocks.length, ...it.segments.map((s) => newBlock(s.voice_id, s.text)))
-  Object.assign(store.params, it.params)
+  Object.assign(store.params, normalizeParams(it.params, currentSampling()))
   store.randomSeed = false
   emit('reused')
   void router.push('/')

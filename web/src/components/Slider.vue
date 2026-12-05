@@ -75,6 +75,7 @@ const recLabel = computed(
 .sl {
   display: grid;
   gap: 6px;
+  align-content: start;
 }
 .top {
   display: grid;

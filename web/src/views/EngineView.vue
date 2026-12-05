@@ -543,6 +543,18 @@ onBeforeUnmount(() => clearInterval(logTimer))
   color: var(--btn-dark-ink);
   opacity: 1;
 }
+:global(:root[data-theme='dark']) .code pre {
+  background: #0b0f07;
+  color: #e4ecda;
+  border: 1px solid var(--line);
+}
+:global(:root[data-theme='dark']) .copy {
+  color: #e4ecda;
+}
+:global(:root[data-theme='dark']) .copy:hover {
+  background: rgb(255 255 255 / 0.1);
+  color: #ffffff;
+}
 .cfg {
   display: grid;
   grid-template-columns: 1fr 1fr;

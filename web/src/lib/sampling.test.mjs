@@ -54,3 +54,18 @@ test('defaultParamsFrom builds Drama-3 defaults', () => {
     seed: 42,
   })
 })
+
+test('normalizeParams treats null and empty strings as defaults instead of zero and honors seed_min > 42', () => {
+  const out = normalizeParams(
+    { temperature: null, top_p: '', top_k: '  ', repetition_penalty: undefined, seed: null },
+    FALLBACK_SAMPLING,
+  )
+  assert.deepEqual(out, {
+    temperature: 0.7,
+    top_p: 0.8,
+    top_k: 30,
+    repetition_penalty: 1.1,
+    seed: 42,
+  })
+  assert.equal(normalizeSeed(0, { ...FALLBACK_SAMPLING, seed_min: 100 }), 100)
+})

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Voice browser: search and filter the library, listen to each reference, try a line in
 // any voice, then use it in the chat or take it to the studio.
-import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
+import { computed, onActivated, onMounted, reactive, ref, shallowRef } from 'vue'
 import VoiceOrb from '../src/components/VoiceOrb.vue'
 import Icon from '../src/components/Icon.vue'
 import MiniPlayer from './MiniPlayer.vue'
@@ -79,8 +79,16 @@ async function use(v: VoiceCard) {
   await say(`Use the voice "${v.name}" (voice_id ${v.voice_id}) for what we generate next.`)
 }
 
+let activatedOnce = false
 onMounted(() => {
   // The tool result may be filtered by the model's search; load the whole library for browsing.
+  void loadAll()
+})
+onActivated(() => {
+  if (!activatedOnce) {
+    activatedOnce = true
+    return
+  }
   void loadAll()
 })
 </script>
