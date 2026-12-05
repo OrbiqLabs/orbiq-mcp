@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Entry for every Orbiq view. The player stands alone; voices, studio and voice lab share
-// one tabbed card so the user can move between them without asking the model again.
+// one tabbed card backed by <KeepAlive> so drafts and takes survive tab switches.
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
+import BrandMark from '../src/components/BrandMark.vue'
 import Icon from '../src/components/Icon.vue'
 import Player from './Player.vue'
 import Voices from './Voices.vue'
@@ -10,10 +11,11 @@ import Lab from './Lab.vue'
 import { connect, connectError, connected, initialView, toolResult, type View, type ViewModel } from './bridge'
 
 const view = ref<View | null>(null)
-const initial = shallowRef<any>(null) // structured result of the tool that opened this view
+const initial = shallowRef<any>(null)
+const initialViewName = ref<View | null>(null)
 const studioVoice = ref('')
+const studioVoiceSeq = ref(0)
 const model = ref<ViewModel | null>(null)
-const nav = ref(0) // remount key, so each visit starts clean
 
 const TABS: { id: Exclude<View, 'player'>; label: string; icon: string }[] = [
   { id: 'studio', label: 'Studio', icon: 'speech' },
@@ -31,11 +33,16 @@ watch(toolResult, () => {
   if (s?.model) model.value = s.model
 })
 
-function go(v: Exclude<View, 'player'>, voiceId = '') {
-  studioVoice.value = voiceId
-  initial.value = null
+function go(v: Exclude<View, 'player'>) {
   view.value = v
-  nav.value++
+}
+
+function openStudio(voiceId = '') {
+  if (voiceId) {
+    studioVoice.value = voiceId
+    studioVoiceSeq.value++
+  }
+  view.value = 'studio'
 }
 
 onMounted(async () => {
@@ -45,8 +52,6 @@ onMounted(async () => {
     view.value = v
     return
   }
-  // Wait briefly for the tool result so the view starts from the model's data instead of
-  // fetching it again; fall back to an empty view if the host is slow or sends none.
   if (!structured() && connected.value) {
     await new Promise<void>((resolve) => {
       const stop = watch(toolResult, () => (stop(), resolve()))
@@ -54,7 +59,10 @@ onMounted(async () => {
     })
   }
   const s = structured()
-  if (s?.view === v) initial.value = s
+  if (s?.view === v) {
+    initial.value = s
+    initialViewName.value = v
+  }
   view.value = v
 })
 
@@ -66,9 +74,12 @@ const modelLabel = computed(() => model.value?.label ?? model.value?.name ?? '')
   <div v-else class="w-wrap">
     <div class="w-card shell">
       <header class="head">
-        <span class="brand"><span class="dot"></span> Orbiq</span>
+        <span class="brand">
+          <BrandMark :size="18" />
+          <span class="word">ORBIQ</span>
+        </span>
         <nav class="tabs">
-          <button v-for="t in TABS" :key="t.id" class="tab" :class="{ on: view === t.id }" @click="go(t.id)">
+          <button v-for="t in TABS" :key="t.id" type="button" class="tab" :class="{ on: view === t.id }" @click="go(t.id)">
             <Icon :name="t.icon" :size="14" /> {{ t.label }}
           </button>
         </nav>
@@ -79,9 +90,23 @@ const modelLabel = computed(() => model.value?.label ?? model.value?.name ?? '')
       <div v-if="connectError" class="w-err"><Icon name="alert" :size="15" /> {{ connectError }}</div>
       <div v-else-if="!view" class="loading"><span class="w-spin"></span></div>
 
-      <Voices v-else-if="view === 'voices'" :key="'v' + nav" :initial="initial" @studio="(id) => go('studio', id)" @lab="go('lab')" />
-      <Studio v-else-if="view === 'studio'" :key="'s' + nav" :initial="initial" :voice-id="studioVoice" @voices="go('voices')" @lab="go('lab')" />
-      <Lab v-else-if="view === 'lab'" :key="'l' + nav" @studio="(id) => go('studio', id)" @voices="go('voices')" />
+      <KeepAlive v-else>
+        <Voices
+          v-if="view === 'voices'"
+          :initial="initialViewName === 'voices' ? initial : null"
+          @studio="(id) => openStudio(id)"
+          @lab="go('lab')"
+        />
+        <Studio
+          v-else-if="view === 'studio'"
+          :initial="initialViewName === 'studio' ? initial : null"
+          :voice-id="studioVoice"
+          :voice-seq="studioVoiceSeq"
+          @voices="go('voices')"
+          @lab="go('lab')"
+        />
+        <Lab v-else-if="view === 'lab'" @studio="(id) => openStudio(id)" @voices="go('voices')" />
+      </KeepAlive>
     </div>
   </div>
 </template>
@@ -102,16 +127,12 @@ const modelLabel = computed(() => model.value?.label ?? model.value?.name ?? '')
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-weight: 650;
-  font-size: 14px;
-  letter-spacing: -0.01em;
 }
-.dot {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, var(--av-300, #c9e37a), var(--av-600, #5b7a1e));
-  box-shadow: 0 0 0 3px var(--accent-soft);
+.word {
+  font-weight: 700;
+  font-size: 13.5px;
+  letter-spacing: 0.05em;
+  color: var(--ink);
 }
 .tabs {
   display: inline-flex;

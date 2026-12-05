@@ -1,7 +1,9 @@
 // One MCP App connection shared by every view. Host notifications are mirrored into
 // reactive refs, so views just watch them; helpers wrap the app-only tools.
 import { ref, shallowRef } from 'vue'
-import { App, applyHostFonts } from '@modelcontextprotocol/ext-apps'
+import { App, applyDocumentTheme, applyHostFonts, applyHostStyleVariables } from '@modelcontextprotocol/ext-apps'
+import type { SamplingSpec } from '../src/lib/api'
+import { filterHostStyleVariables } from './hostStyles'
 
 export type View = 'player' | 'voices' | 'studio' | 'lab'
 
@@ -22,6 +24,7 @@ export interface ViewModel {
   label: string
   features: string[] | null
   ready: boolean
+  sampling?: SamplingSpec
 }
 
 export interface Turn {
@@ -78,11 +81,16 @@ export function initialView(): View {
 }
 
 function setTheme(t?: string) {
-  if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t
+  if (t === 'dark' || t === 'light') {
+    applyDocumentTheme(t)
+    document.documentElement.dataset.theme = t
+  }
 }
-function setFonts(styles: unknown) {
-  const fonts = (styles as any)?.css?.fonts
-  if (typeof fonts === 'string') applyHostFonts(fonts)
+function setStyles(styles: unknown) {
+  const s = styles as { css?: { fonts?: string }; variables?: Record<string, string | undefined> } | undefined
+  if (typeof s?.css?.fonts === 'string') applyHostFonts(s.css.fonts)
+  const filtered = filterHostStyleVariables(s?.variables)
+  if (Object.keys(filtered).length) applyHostStyleVariables(filtered as Parameters<typeof applyHostStyleVariables>[0])
 }
 
 app.ontoolinput = (p) => {
@@ -96,7 +104,7 @@ app.ontoolcancelled = () => {
 }
 app.onhostcontextchanged = (ctx) => {
   setTheme(ctx.theme)
-  setFonts(ctx.styles)
+  setStyles(ctx.styles)
 }
 
 export async function connect(): Promise<void> {
@@ -104,7 +112,7 @@ export async function connect(): Promise<void> {
     await app.connect()
     const ctx = app.getHostContext()
     setTheme(ctx?.theme)
-    setFonts(ctx?.styles)
+    setStyles(ctx?.styles)
     toolName.value = ctx?.toolInfo?.tool?.name ?? ''
     connected.value = true
   } catch (e) {

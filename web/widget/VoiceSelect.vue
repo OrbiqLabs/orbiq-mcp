@@ -37,7 +37,7 @@ function pick(id: string) {
 <template>
   <div class="vs" :class="{ open, compact }">
     <button class="trigger" type="button" @click="toggle">
-      <VoiceOrb :id="modelValue || 'none'" :size="compact ? 18 : 22" />
+      <VoiceOrb :id="modelValue || 'none'" :name="current?.name" :size="compact ? 18 : 22" />
       <span class="nm">{{ current?.name ?? 'Choose a voice' }}</span>
       <span v-if="current && !compact" class="lang">{{ langName(current.language) }}</span>
       <Icon name="chevron" :size="13" class="chev" />
@@ -49,7 +49,7 @@ function pick(id: string) {
       </div>
       <div class="items w-scroll">
         <button v-for="v in list" :key="v.voice_id" type="button" class="item" :class="{ on: v.voice_id === modelValue }" @click="pick(v.voice_id)">
-          <VoiceOrb :id="v.voice_id" :size="26" />
+          <VoiceOrb :id="v.voice_id" :name="v.name" :size="26" />
           <span class="meta">
             <span class="n">{{ v.name }}</span>
             <span class="d">{{ langName(v.language) }}<template v-if="v.description"> · {{ v.description }}</template></span>

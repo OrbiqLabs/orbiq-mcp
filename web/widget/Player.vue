@@ -202,7 +202,7 @@ onBeforeUnmount(() => cancelAnimationFrame(raf))
     <div class="w-card">
       <header class="head">
         <div class="orbs">
-          <VoiceOrb v-for="[id] in speakers.slice(0, 3)" :key="id" :id="id" :size="30" :playing="playing" />
+          <VoiceOrb v-for="[id, name] in speakers.slice(0, 3)" :key="id" :id="id" :name="name" :size="30" :playing="playing" />
           <span v-if="!speakers.length" class="orb-ph"></span>
         </div>
         <div class="who">

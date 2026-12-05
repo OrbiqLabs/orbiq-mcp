@@ -108,7 +108,7 @@ onMounted(() => {
     <ul class="list">
       <li v-for="v in list" :key="v.voice_id" class="row" :class="{ open: open === v.voice_id, playing: playingId === v.voice_id }">
         <div class="main" @click="open = open === v.voice_id ? null : v.voice_id">
-          <VoiceOrb :id="v.voice_id" :size="38" :playing="playingId === v.voice_id" />
+          <VoiceOrb :id="v.voice_id" :name="v.name" :size="38" :playing="playingId === v.voice_id" />
           <div class="info">
             <div class="nm">
               {{ v.name }}
@@ -284,9 +284,9 @@ onMounted(() => {
 }
 .reftext {
   margin: 0;
-  font-family: var(--font-serif);
-  font-size: 13.5px;
-  line-height: 1.5;
+  font-size: 13px;
+  font-style: italic;
+  line-height: 1.55;
   color: var(--ink-2);
 }
 .try {

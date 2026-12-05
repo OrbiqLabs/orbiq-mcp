@@ -176,7 +176,7 @@ onBeforeUnmount(() => {
     <!-- created -->
     <template v-if="created">
       <div class="done">
-        <VoiceOrb :id="created.voice_id" :size="44" />
+        <VoiceOrb :id="created.voice_id" :name="created.name" :size="44" />
         <div>
           <div class="dn">{{ created.name }} <span class="w-chip on"><Icon name="check" :size="11" /> created</span></div>
           <div class="w-muted w-small">{{ langName(created.language) }} · {{ created.reference_seconds.toFixed(1) }} s reference</div>
@@ -360,9 +360,9 @@ onBeforeUnmount(() => {
 }
 .script {
   margin: 0;
-  font-family: var(--font-serif);
-  font-size: 15.5px;
-  line-height: 1.55;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: var(--ink);
 }
 .rec-dot {
   width: 9px;

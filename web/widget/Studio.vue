@@ -1,23 +1,29 @@
 <script setup lang="ts">
-// Inline studio: a multi-speaker script with highlighted audio tags, a voice per block,
-// a tag palette, expressiveness/seed controls, and a stack of takes to compare.
-import { computed, nextTick, onMounted, reactive, ref, shallowRef } from 'vue'
+// Inline studio: multi-speaker script with highlighted audio tags, a voice per block,
+// a tag palette, model-driven API-accurate sampling controls with inline tooltips, and takes.
+import { computed, nextTick, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import Icon from '../src/components/Icon.vue'
+import InfoTip from '../src/components/InfoTip.vue'
+import Slider from '../src/components/Slider.vue'
 import VoiceOrb from '../src/components/VoiceOrb.vue'
 import MiniPlayer from './MiniPlayer.vue'
 import VoiceSelect from './VoiceSelect.vue'
 import { highlight, TAG_GROUPS } from '../src/lib/tags'
 import { tryLine } from '../src/lib/samples'
 import { fmtTime } from '../src/lib/format'
+import { FALLBACK_SAMPLING, defaultParamsFrom, normalizeParams, normalizeSeed } from '../src/lib/sampling'
 import { call, generationAudio, has, say, shareContext, synthesize, type Audio, type ViewModel, type VoiceCard } from './bridge'
 
 interface Initial {
   voices?: VoiceCard[]
   blocks?: { voice_id: string; text: string }[] | null
   model?: ViewModel
-  defaults?: { temperature: number }
+  defaults?: { temperature?: number; top_p?: number; top_k?: number; repetition_penalty?: number; seed?: number }
 }
-const props = defineProps<{ initial?: Initial | null; voiceId?: string }>()
+const props = withDefaults(defineProps<{ initial?: Initial | null; voiceId?: string; voiceSeq?: number }>(), {
+  voiceId: '',
+  voiceSeq: 0,
+})
 const emit = defineEmits<{ voices: []; lab: [] }>()
 
 interface Block {
@@ -39,14 +45,22 @@ interface Take {
 let nextKey = 1
 const voices = shallowRef<VoiceCard[]>(props.initial?.voices ?? [])
 const model = shallowRef<ViewModel | null>(props.initial?.model ?? null)
+const sampling = computed(() => {
+  const s = model.value?.sampling
+  return s?.params?.length ? s : FALLBACK_SAMPLING
+})
 const blocks = reactive<Block[]>([])
 const takes = reactive<Take[]>([])
 const busy = ref(false)
 const error = ref('')
 const showSettings = ref(false)
-const temperature = ref(props.initial?.defaults?.temperature ?? 0.7)
+const params = reactive(
+  normalizeParams(
+    { ...defaultParamsFrom(sampling.value), ...(props.initial?.defaults ?? {}) },
+    sampling.value,
+  ),
+)
 const randomSeed = ref(true)
-const seed = ref(42)
 const active = ref(0)
 const areas = ref<HTMLTextAreaElement[]>([])
 const MAX = 5000
@@ -73,6 +87,32 @@ function seedBlocks() {
   addBlock(v?.voice_id ?? '', v ? tryLine(v.language) : '')
 }
 
+async function refreshStudioMeta() {
+  try {
+    const r = await call<Initial>('open_studio')
+    voices.value = r.voices ?? []
+    if (r.model) model.value = r.model
+    Object.assign(params, normalizeParams(params, sampling.value))
+  } catch (e) {
+    error.value = (e as Error).message
+  }
+}
+
+watch(
+  () => props.voiceSeq,
+  async (seq) => {
+    if (!seq || !props.voiceId) return
+    if (!voice(props.voiceId)) await refreshStudioMeta()
+    if (!blocks.length) {
+      const v = voice(props.voiceId)
+      addBlock(props.voiceId, v ? tryLine(v.language) : '')
+      return
+    }
+    const idx = Math.max(0, Math.min(active.value, blocks.length - 1))
+    blocks[idx].voice_id = props.voiceId
+  },
+)
+
 function addSpeaker() {
   const used = new Set(blocks.map((b) => b.voice_id))
   const next = voices.value.find((v) => !used.has(v.voice_id)) ?? voices.value[0]
@@ -83,6 +123,13 @@ function addSpeaker() {
 function remove(i: number) {
   blocks.splice(i, 1)
   active.value = Math.min(active.value, blocks.length - 1)
+}
+function resetParams() {
+  const seed = params.seed
+  Object.assign(params, defaultParamsFrom(sampling.value), { seed })
+}
+function sanitizeSeed() {
+  params.seed = normalizeSeed(Number(params.seed), sampling.value)
 }
 
 function grow(el: HTMLTextAreaElement | undefined) {
@@ -125,8 +172,15 @@ async function generate() {
   busy.value = true
   error.value = ''
   const script = blocks.filter((b) => b.text.trim()).map((b) => ({ voice_id: b.voice_id, text: b.text.trim() }))
-  const extra: Record<string, unknown> = { temperature: temperature.value }
-  if (!randomSeed.value) extra.seed = seed.value
+  const norm = normalizeParams(params, sampling.value)
+  Object.assign(params, norm)
+  const extra: Record<string, unknown> = {
+    temperature: norm.temperature,
+    top_p: norm.top_p,
+    top_k: norm.top_k,
+    repetition_penalty: norm.repetition_penalty,
+  }
+  if (!randomSeed.value) extra.seed = normalizeSeed(norm.seed, sampling.value)
   try {
     const g = await synthesize(script, extra)
     const take: Take = reactive({
@@ -141,7 +195,7 @@ async function generate() {
     })
     takes.unshift(take)
     if (takes.length > 6) takes.pop()
-    seed.value = g.seed
+    params.seed = normalizeSeed(g.seed, sampling.value)
     try {
       const a = await generationAudio(g.history_id)
       take.audio = { ...a, peaks: g.peaks?.length ? g.peaks : a.peaks }
@@ -167,13 +221,7 @@ function share(t: Take) {
 
 onMounted(async () => {
   if (!voices.value.length || !model.value) {
-    try {
-      const r = await call<Initial>('open_studio')
-      voices.value = r.voices ?? []
-      model.value = r.model ?? null
-    } catch (e) {
-      error.value = (e as Error).message
-    }
+    await refreshStudioMeta()
   }
   seedBlocks()
   await nextTick()
@@ -190,7 +238,7 @@ onMounted(async () => {
         <div class="bhead">
           <VoiceSelect v-model="b.voice_id" :voices="voices" compact />
           <span class="w-grow"></span>
-          <button v-if="blocks.length > 1" class="w-btn ghost icon sm" title="Remove block" @click="remove(i)"><Icon name="x" :size="13" /></button>
+          <button v-if="blocks.length > 1" type="button" class="w-btn ghost icon sm" title="Remove block" @click="remove(i)"><Icon name="x" :size="13" /></button>
         </div>
         <div class="ed">
           <div class="hl" aria-hidden="true" v-html="highlight(b.text) + '\n'"></div>
@@ -210,34 +258,64 @@ onMounted(async () => {
 
     <div v-if="has(model, 'audio_tags')" class="palette">
       <template v-for="g in palette" :key="g.label">
-        <button v-for="t in g.items" :key="t.tag" class="tag" :class="t.scope ? 'tk-scope' : g.label === 'Sounds' ? 'tk-sfx' : 'tk-dir'" :title="g.hint" @mousedown.prevent @click="insert(t.tag, t.scope)">
+        <button
+          v-for="t in g.items"
+          :key="t.tag"
+          type="button"
+          class="tag"
+          :class="t.scope ? 'tk-scope' : g.label === 'Sounds' ? 'tk-sfx' : 'tk-dir'"
+          :title="g.hint"
+          @mousedown.prevent
+          @click="insert(t.tag, t.scope)"
+        >
           {{ t.tag }}
         </button>
       </template>
     </div>
 
     <div class="tools">
-      <button v-if="has(model, 'dialogue')" class="w-btn sm" @click="addSpeaker"><Icon name="plus" :size="13" /> Add speaker</button>
-      <button class="w-btn sm" :class="{ on: showSettings }" @click="showSettings = !showSettings"><Icon name="sliders" :size="13" /> Settings</button>
+      <button v-if="has(model, 'dialogue')" type="button" class="w-btn sm" @click="addSpeaker"><Icon name="plus" :size="13" /> Add speaker</button>
+      <button type="button" class="w-btn sm" :class="{ on: showSettings }" @click="showSettings = !showSettings"><Icon name="sliders" :size="13" /> Settings</button>
       <span class="w-grow"></span>
       <span class="count tabular" :class="{ over: chars > MAX }">{{ chars.toLocaleString() }} / {{ MAX.toLocaleString() }}</span>
-      <button class="w-btn dark gen" :disabled="!canGenerate" title="Ctrl+Enter" @click="generate">
+      <button type="button" class="w-btn dark gen" :disabled="!canGenerate" title="Ctrl+Enter" @click="generate">
         <span v-if="busy" class="w-spin"></span><Icon v-else name="sparkles" :size="14" />
         {{ busy ? 'Generating…' : blocks.length > 1 ? 'Generate dialogue' : 'Generate' }}
       </button>
     </div>
 
     <div v-if="showSettings" class="settings">
-      <label class="set">
-        <span class="w-label">Expressiveness <span class="w-muted tabular">{{ temperature.toFixed(2) }}</span></span>
-        <input v-model.number="temperature" type="range" min="0.1" max="1.2" step="0.05" />
-        <span class="ends w-muted"><span>Steady</span><span>Dramatic</span></span>
-      </label>
-      <div class="set">
-        <span class="w-label">Seed</span>
-        <div class="w-row">
+      <div class="sliders">
+        <Slider
+          v-for="spec in sampling.params"
+          :key="spec.key"
+          v-model="params[spec.key]"
+          :spec="spec"
+          tip-mode="inline"
+        />
+      </div>
+      <div class="seed-box">
+        <div class="seed-head">
+          <span class="w-label">Seed</span>
+          <InfoTip
+            mode="inline"
+            label="Seed"
+            api-key="seed"
+            summary="Fixes GPU sampling randomness for reproducible takes."
+            :engine-note="sampling.seed_note"
+          />
+          <span class="w-grow"></span>
           <label class="rnd"><input v-model="randomSeed" type="checkbox" /> Random</label>
-          <input v-model.number="seed" class="w-input tabular" type="number" min="0" :disabled="randomSeed" style="width: 120px; height: 28px" />
+          <input
+            v-model.number="params.seed"
+            class="w-input tabular seed-num"
+            type="number"
+            :min="sampling.seed_min || 1"
+            step="1"
+            :disabled="randomSeed"
+            @blur="sanitizeSeed"
+          />
+          <button type="button" class="w-btn ghost sm" @click="resetParams"><Icon name="refresh" :size="13" /> Reset</button>
         </div>
       </div>
     </div>
@@ -252,7 +330,7 @@ onMounted(async () => {
           <span class="tl">{{ t.label }}</span>
           <span class="w-muted w-small tabular">{{ fmtTime(t.duration) }}<template v-if="t.speed"> · {{ t.speed.toFixed(1) }}×</template> · seed {{ t.seed }}</span>
           <span class="w-grow"></span>
-          <button class="w-btn ghost sm" title="Send to the chat" @click="share(t)"><Icon name="link" :size="13" /> Share</button>
+          <button type="button" class="w-btn ghost sm" title="Send to the chat" @click="share(t)"><Icon name="link" :size="13" /> Share</button>
         </div>
         <MiniPlayer v-if="t.audio" :src="t.audio.src" :peaks="t.audio.peaks" :duration="t.duration" :autoplay="i === 0" />
         <div v-else-if="t.error" class="w-err"><Icon name="alert" :size="14" /> {{ t.error }}</div>
@@ -260,10 +338,10 @@ onMounted(async () => {
       </div>
     </div>
     <div v-else-if="!busy" class="hint w-muted w-small">
-      <VoiceOrb :id="blocks[0]?.voice_id || 'none'" :size="16" />
+      <VoiceOrb :id="blocks[0]?.voice_id || 'none'" :name="voice(blocks[0]?.voice_id ?? '')?.name" :size="18" />
       Takes appear here. Compare a few, then share the one you like.
-      <button class="link" @click="emit('voices')">Browse voices</button> ·
-      <button class="link" @click="emit('lab')">Clone a voice</button>
+      <button type="button" class="link" @click="emit('voices')">Browse voices</button> ·
+      <button type="button" class="link" @click="emit('lab')">Clone a voice</button>
     </div>
   </div>
 </template>
@@ -379,24 +457,30 @@ onMounted(async () => {
 }
 .settings {
   display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 16px;
-  padding: 12px;
+  gap: 14px;
+  padding: 13px 14px;
   border-radius: 14px;
   background: var(--surface-sunk);
+  border: 1px solid var(--line);
 }
-.set {
+.sliders {
   display: grid;
-  gap: 6px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
 }
-.set input[type='range'] {
-  width: 100%;
-  accent-color: var(--primary);
+.seed-box {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
 }
-.ends {
+.seed-head {
   display: flex;
-  justify-content: space-between;
-  font-size: 11px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.seed-num {
+  width: 110px;
+  height: 28px;
 }
 .rnd {
   display: flex;
@@ -454,8 +538,8 @@ onMounted(async () => {
   color: var(--primary);
   cursor: pointer;
 }
-@media (max-width: 520px) {
-  .settings {
+@media (max-width: 560px) {
+  .sliders {
     grid-template-columns: 1fr;
   }
 }
