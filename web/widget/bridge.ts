@@ -1,11 +1,12 @@
-// One MCP App connection shared by every view. Host notifications are mirrored into
-// reactive refs, so views just watch them; helpers wrap the app-only tools.
+// Shared MCP App connection for each standalone panel bundle.
+// Host notifications are mirrored into reactive refs; helpers wrap app-only tools and capability checks.
 import { ref, shallowRef } from 'vue'
 import { App, applyDocumentTheme, applyHostFonts, applyHostStyleVariables } from '@modelcontextprotocol/ext-apps'
 import type { SamplingSpec } from '../src/lib/api'
-import { filterHostStyleVariables } from './hostStyles'
+import { filterHostStyleVariables, parseHostCapabilities, type HostCapabilities } from './hostStyles'
 
-export type View = 'player' | 'voices' | 'studio' | 'lab'
+export type { HostCapabilities }
+export { parseHostCapabilities }
 
 export interface VoiceCard {
   voice_id: string
@@ -59,26 +60,11 @@ export const app = new App({ name: 'orbiq', version: '0.2.0' }, {}, { autoResize
 
 export const connected = ref(false)
 export const connectError = ref('')
+export const hostCaps = ref<HostCapabilities>(parseHostCapabilities(undefined))
 export const toolName = ref('')
 export const toolInput = shallowRef<Record<string, any> | null>(null)
 export const toolResult = shallowRef<ToolResult | null>(null)
 export const cancelled = ref(false)
-
-const TOOL_VIEWS: Record<string, View> = {
-  text_to_speech: 'player',
-  text_to_dialogue: 'player',
-  search_voices: 'voices',
-  get_voice: 'voices',
-  open_studio: 'studio',
-  open_voice_lab: 'lab',
-}
-
-/** The view this resource was served for (data-view on <html>), else inferred from the tool. */
-export function initialView(): View {
-  const v = document.documentElement.dataset.view as View | undefined
-  if (v && v !== 'player') return v
-  return TOOL_VIEWS[toolName.value] ?? v ?? 'player'
-}
 
 function setTheme(t?: string) {
   if (t === 'dark' || t === 'light') {
@@ -113,6 +99,7 @@ export async function connect(): Promise<void> {
     const ctx = app.getHostContext()
     setTheme(ctx?.theme)
     setStyles(ctx?.styles)
+    hostCaps.value = parseHostCapabilities(app.getHostCapabilities())
     toolName.value = ctx?.toolInfo?.tool?.name ?? ''
     connected.value = true
   } catch (e) {
@@ -177,8 +164,9 @@ export function synthesize(blocks: { voice_id: string; text: string }[], extra: 
   return call<GenResult>('text_to_dialogue', { inputs: blocks.map((b) => ({ text: b.text, voice_id: b.voice_id })), ...extra })
 }
 
-/** Posts a user message into the conversation (falls back silently when the host refuses). */
+/** Posts a user message into the conversation (falls back silently when the host lacks message capability). */
 export async function say(text: string): Promise<boolean> {
+  if (!hostCaps.value.message) return false
   try {
     const r = await app.sendMessage({ role: 'user', content: [{ type: 'text', text }] })
     return !r.isError
@@ -189,6 +177,7 @@ export async function say(text: string): Promise<boolean> {
 
 /** Shares view state with the model for its next turn, without sending a message. */
 export async function shareContext(text: string): Promise<void> {
+  if (!hostCaps.value.updateModelContext) return
   try {
     await app.updateModelContext({ content: [{ type: 'text', text }] })
   } catch {

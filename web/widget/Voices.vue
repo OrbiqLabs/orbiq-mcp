@@ -1,43 +1,43 @@
 <script setup lang="ts">
-// Voice browser: search and filter the library, listen to each reference, try a line in
-// any voice, then use it in the chat or take it to the studio.
-import { computed, onActivated, onMounted, reactive, ref, shallowRef } from 'vue'
+// Standalone Voices panel (ui://orbiq/voices.html) for search_voices:
+// search/filter library, play/pause reference audio via VoiceOrb, read-only details, and Use action.
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import BrandMark from '../src/components/BrandMark.vue'
 import VoiceOrb from '../src/components/VoiceOrb.vue'
 import Icon from '../src/components/Icon.vue'
-import MiniPlayer from './MiniPlayer.vue'
-import { langName } from '../src/lib/format'
-import { highlight } from '../src/lib/tags'
-import { tryLine } from '../src/lib/samples'
-import { call, say, shareContext, synthesize, generationAudio, voiceSample, type Audio, type VoiceCard } from './bridge'
+import { fmtTime, langName } from '../src/lib/format'
+import { call, claimPlayback, connectError, connected, hostCaps, say, shareContext, textOf, toolInput, toolResult, voiceSample, type VoiceCard } from './bridge'
 
-const props = defineProps<{ initial?: { voices?: VoiceCard[]; search?: string; focus?: string } | null }>()
-const emit = defineEmits<{ studio: [voiceId: string]; lab: [] }>()
+interface InitialPayload {
+  voices?: VoiceCard[]
+  search?: string
+  focus?: string
+}
 
-const all = shallowRef<VoiceCard[]>(props.initial?.voices ?? [])
-const loading = ref(!props.initial?.voices)
+const all = shallowRef<VoiceCard[]>([])
+const loading = ref(true)
 const error = ref('')
-const q = ref(props.initial?.search ?? '')
+const playError = ref('')
+const q = ref('')
 const lang = ref('')
-const open = ref<string | null>(props.initial?.focus ?? null)
+const open = ref<string | null>(null)
 const playingId = ref('')
+const loadingId = ref('')
 const used = ref('')
-
-interface Trial {
-  text: string
-  busy: boolean
-  error: string
-  take: (Audio & { speed: number }) | null
-}
-const trials = reactive<Record<string, Trial>>({})
-function trial(v: VoiceCard): Trial {
-  return (trials[v.voice_id] ??= { text: tryLine(v.language), busy: false, error: '', take: null })
-}
+const audioEl = ref<HTMLAudioElement>()
+const audioSrc = ref('')
+const hydrated = ref(false)
 
 const langs = computed(() => {
   const m = new Map<string, number>()
-  all.value.forEach((v) => m.set(langName(v.language), (m.get(langName(v.language)) ?? 0) + 1))
+  all.value.forEach((v) => {
+    if (!v.language || !v.language.trim()) return
+    const name = langName(v.language)
+    if (name && name !== '—') m.set(name, (m.get(name) ?? 0) + 1)
+  })
   return [...m].sort((a, b) => b[1] - a[1]).map(([l]) => l)
 })
+
 const list = computed(() => {
   const s = q.value.trim().toLowerCase()
   return all.value.filter(
@@ -47,140 +47,240 @@ const list = computed(() => {
   )
 })
 
-async function loadAll() {
+function applyPayload(s: InitialPayload) {
+  if (Array.isArray(s.voices)) all.value = s.voices
+  if (!hydrated.value) {
+    if (s.search) q.value = s.search
+    if (s.focus) open.value = s.focus
+  }
+  loading.value = false
+  hydrated.value = true
+}
+
+watch(
+  toolResult,
+  (r) => {
+    if (!r) return
+    if (r.isError) {
+      error.value = textOf(r).replace(/^Error:\s*/, '') || 'Failed to load voices.'
+      loading.value = false
+      hydrated.value = true
+      return
+    }
+    const s = r.structuredContent as InitialPayload | undefined
+    if (s && typeof s === 'object' && Array.isArray(s.voices)) {
+      error.value = ''
+      const hadSearch = Boolean(s.search)
+      applyPayload(s)
+      if (hadSearch && connected.value) {
+        void loadAll(true)
+      }
+    }
+  },
+  { immediate: true },
+)
+
+watch(connectError, (e) => {
+  if (e) {
+    error.value = e
+    loading.value = false
+  }
+})
+
+async function loadAll(preserveFilter = false) {
   try {
-    all.value = (await call<{ voices: VoiceCard[] }>('search_voices')).voices
+    const r = await call<{ voices: VoiceCard[] }>('search_voices')
+    if (Array.isArray(r?.voices)) {
+      if (!preserveFilter || r.voices.length >= all.value.length) {
+        all.value = r.voices
+      }
+    }
   } catch (e) {
     if (!all.value.length) error.value = (e as Error).message
   } finally {
     loading.value = false
+    hydrated.value = true
   }
 }
 
-async function tryIt(v: VoiceCard) {
-  const t = trial(v)
-  if (!t.text.trim() || t.busy) return
-  t.busy = true
-  t.error = ''
+async function togglePlay(v: VoiceCard) {
+  const el = audioEl.value
+  if (!el) return
+  if (playingId.value === v.voice_id) {
+    el.pause()
+    return
+  }
+  playError.value = ''
+  loadingId.value = v.voice_id
   try {
-    const g = await synthesize([{ voice_id: v.voice_id, text: t.text }])
-    const a = await generationAudio(g.history_id)
-    t.take = { ...a, peaks: g.peaks?.length ? g.peaks : a.peaks, speed: g.wall_ms ? g.duration_s / (g.wall_ms / 1000) : 0 }
+    const clip = await voiceSample(v.voice_id)
+    if (loadingId.value !== v.voice_id) return
+    audioSrc.value = clip.src
+    await nextTick()
+    claimPlayback(el)
+    el.currentTime = 0
+    await el.play()
+    playingId.value = v.voice_id
   } catch (e) {
-    t.error = (e as Error).message
+    if (loadingId.value === v.voice_id) {
+      playError.value = (e as Error).message
+    }
   } finally {
-    t.busy = false
+    if (loadingId.value === v.voice_id) loadingId.value = ''
   }
 }
 
-async function use(v: VoiceCard) {
+function onAudioPlay() {
+  if (audioEl.value) claimPlayback(audioEl.value)
+}
+
+function onAudioStop() {
+  playingId.value = ''
+}
+
+async function useVoice(v: VoiceCard) {
   used.value = v.voice_id
-  await shareContext(`The user picked the voice "${v.name}" (voice_id ${v.voice_id}, ${langName(v.language)}) in the Orbiq voice browser.`)
+  await shareContext(`The user selected voice "${v.name}" (voice_id ${v.voice_id}, ${langName(v.language)}) in Orbiq Voices.`)
   await say(`Use the voice "${v.name}" (voice_id ${v.voice_id}) for what we generate next.`)
 }
 
-let activatedOnce = false
 onMounted(() => {
-  // The tool result may be filtered by the model's search; load the whole library for browsing.
-  void loadAll()
+  window.setTimeout(() => {
+    if (!hydrated.value && connected.value && !toolInput.value) {
+      void loadAll()
+    }
+  }, 900)
 })
-onActivated(() => {
-  if (!activatedOnce) {
-    activatedOnce = true
-    return
-  }
-  void loadAll()
+
+onBeforeUnmount(() => {
+  audioEl.value?.pause()
 })
 </script>
 
 <template>
-  <div class="voices">
-    <div class="bar">
-      <div class="search">
-        <Icon name="search" :size="15" />
-        <input v-model="q" placeholder="Search by name, accent, mood…" />
-        <button v-if="q" class="x" aria-label="Clear" @click="q = ''"><Icon name="x" :size="13" /></button>
+  <div class="w-wrap">
+    <div class="w-card voices">
+      <header class="w-head">
+        <BrandMark :size="16" />
+        <span class="w-head-title">Voices</span>
+        <span class="w-head-meta tabular">{{ all.length }}</span>
+      </header>
+
+      <div class="filter-bar">
+        <div class="search">
+          <Icon name="search" :size="14" />
+          <input v-model="q" placeholder="Search by name, accent, mood…" aria-label="Search voices" />
+          <button v-if="q" type="button" class="clear-btn" aria-label="Clear search" @click="q = ''">
+            <Icon name="x" :size="12" />
+          </button>
+        </div>
+        <div v-if="langs.length > 1" class="chips">
+          <button type="button" class="w-chip" :class="{ on: !lang }" @click="lang = ''">All</button>
+          <button
+            v-for="l in langs"
+            :key="l"
+            type="button"
+            class="w-chip"
+            :class="{ on: lang === l }"
+            @click="lang = lang === l ? '' : l"
+          >
+            {{ l }}
+          </button>
+        </div>
       </div>
-      <button class="w-btn" @click="emit('lab')"><Icon name="plus" :size="14" /> Clone a voice</button>
-    </div>
-    <div v-if="langs.length > 1" class="chips">
-      <button class="w-chip" :class="{ on: !lang }" @click="lang = ''">All · {{ all.length }}</button>
-      <button v-for="l in langs" :key="l" class="w-chip" :class="{ on: lang === l }" @click="lang = lang === l ? '' : l">{{ l }}</button>
-    </div>
 
-    <div v-if="error" class="w-err"><Icon name="alert" :size="15" /> {{ error }}</div>
-    <div v-else-if="loading && !all.length" class="sk">
-      <div v-for="i in 3" :key="i" class="sk-row"></div>
-    </div>
+      <div v-if="error" class="w-err"><Icon name="alert" :size="14" /> {{ error }}</div>
+      <div v-else-if="playError" class="w-err"><Icon name="alert" :size="14" /> {{ playError }}</div>
+      <div v-else-if="loading && !all.length" class="sk">
+        <div v-for="i in 3" :key="i" class="sk-row"></div>
+      </div>
 
-    <ul class="list">
-      <li v-for="v in list" :key="v.voice_id" class="row" :class="{ open: open === v.voice_id, playing: playingId === v.voice_id }">
-        <div class="main" @click="open = open === v.voice_id ? null : v.voice_id">
-          <VoiceOrb :id="v.voice_id" :name="v.name" :size="38" :playing="playingId === v.voice_id" />
-          <div class="info">
-            <div class="nm">
-              {{ v.name }}
-              <span class="lang">{{ langName(v.language) }}</span>
-              <span v-if="used === v.voice_id" class="w-chip on sm-chip"><Icon name="check" :size="11" /> in use</span>
-            </div>
-            <div class="desc">{{ v.description || (v.preset ? 'Sample voice' : 'Cloned voice') }}</div>
-          </div>
-          <div class="ref" @click.stop>
-            <MiniPlayer :peaks="v.peaks ?? []" :duration="v.reference_seconds" :load="() => voiceSample(v.voice_id)" :height="24" :size="30" @playing="(p) => (playingId = p ? v.voice_id : playingId === v.voice_id ? '' : playingId)" />
-          </div>
-          <Icon name="chevron" :size="14" class="chev" />
-        </div>
-
-        <div v-if="open === v.voice_id" class="detail">
-          <div v-if="v.tags?.length" class="tags">
-            <span v-for="t in v.tags" :key="t" class="w-chip">{{ t }}</span>
-          </div>
-          <p v-if="v.ref_text" class="reftext">“{{ v.ref_text.normalize('NFC') }}”</p>
-          <label class="w-label">Try a line</label>
-          <div class="try">
-            <textarea v-model="trial(v).text" class="w-input" rows="2" @keydown.ctrl.enter="tryIt(v)" @keydown.meta.enter="tryIt(v)"></textarea>
-            <button class="w-btn dark" :disabled="trial(v).busy || !trial(v).text.trim()" @click="tryIt(v)">
-              <span v-if="trial(v).busy" class="w-spin"></span><Icon v-else name="sparkles" :size="14" />
-              {{ trial(v).busy ? 'Generating' : 'Generate' }}
+      <ul v-if="list.length" class="list w-scroll">
+        <li
+          v-for="v in list"
+          :key="v.voice_id"
+          class="row"
+          :class="{ open: open === v.voice_id, playing: playingId === v.voice_id }"
+        >
+          <div class="main" @click="open = open === v.voice_id ? null : v.voice_id">
+            <button
+              type="button"
+              class="orb-play"
+              :aria-label="playingId === v.voice_id ? `Pause ${v.name}` : `Play ${v.name}`"
+              :title="playingId === v.voice_id ? 'Pause reference' : 'Play reference'"
+              @click.stop="togglePlay(v)"
+            >
+              <VoiceOrb :id="v.voice_id" :name="v.name" :size="34" :playing="playingId === v.voice_id" />
+              <span class="orb-badge" :class="{ active: playingId === v.voice_id || loadingId === v.voice_id }">
+                <span v-if="loadingId === v.voice_id" class="mini-spin"></span>
+                <Icon v-else :name="playingId === v.voice_id ? 'pause' : 'play'" :size="9" />
+              </span>
             </button>
+
+            <div class="info">
+              <div class="nm">
+                <span class="name-text">{{ v.name }}</span>
+                <span class="lang-pill">{{ langName(v.language) }}</span>
+                <span v-if="used === v.voice_id" class="selected-badge">
+                  <Icon name="check" :size="10" /> Selected
+                </span>
+              </div>
+              <div class="desc">{{ v.description || (v.preset ? 'Preset voice' : 'Cloned voice') }}</div>
+            </div>
+
+            <span class="dur tabular">{{ fmtTime(v.reference_seconds) }}</span>
+
+            <button
+              v-if="hostCaps.message || hostCaps.updateModelContext"
+              type="button"
+              class="w-btn sm"
+              :class="{ on: used === v.voice_id }"
+              @click.stop="useVoice(v)"
+            >
+              Use
+            </button>
+
+            <Icon name="chevron" :size="13" class="chev" />
           </div>
-          <div v-if="trial(v).error" class="w-err"><Icon name="alert" :size="14" /> {{ trial(v).error }}</div>
-          <div v-if="trial(v).take" class="take">
-            <MiniPlayer :src="trial(v).take!.src" :peaks="trial(v).take!.peaks" :duration="trial(v).take!.duration" autoplay />
-            <span class="w-muted w-small" v-html="highlight(trial(v).text)"></span>
+
+          <div v-if="open === v.voice_id" class="detail">
+            <div v-if="v.tags?.length" class="tags">
+              <span v-for="t in v.tags" :key="t" class="tag-pill">{{ t }}</span>
+            </div>
+            <p v-if="v.ref_text" class="reftext">“{{ v.ref_text.normalize('NFC') }}”</p>
+            <div class="ref-meta tabular">{{ v.reference_seconds.toFixed(1) }} s reference</div>
           </div>
-          <div class="acts">
-            <button class="w-btn primary" @click="use(v)"><Icon name="check" :size="14" /> Use in chat</button>
-            <button class="w-btn" @click="emit('studio', v.voice_id)"><Icon name="speech" :size="14" /> Open in studio</button>
-            <span class="w-grow"></span>
-            <span class="w-muted w-small tabular">{{ v.reference_seconds.toFixed(1) }} s reference</span>
-          </div>
-        </div>
-      </li>
-    </ul>
-    <p v-if="!loading && !list.length && !error" class="w-muted w-small empty">
-      No voices match. <button class="link" @click="emit('lab')">Clone one</button>
-    </p>
+        </li>
+      </ul>
+
+      <p v-else-if="!loading && !error" class="w-muted w-small empty">No voices match your filter.</p>
+
+      <audio
+        ref="audioEl"
+        :src="audioSrc || undefined"
+        preload="auto"
+        @play="onAudioPlay"
+        @pause="onAudioStop"
+        @ended="onAudioStop"
+      ></audio>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .voices {
-  display: grid;
   gap: 10px;
 }
-.bar {
-  display: flex;
-  gap: 8px;
-  align-items: center;
+.filter-bar {
+  display: grid;
+  gap: 7px;
 }
 .search {
-  flex: 1;
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 34px;
-  padding: 0 12px;
+  height: 32px;
+  padding: 0 11px;
   border-radius: 999px;
   border: 1px solid var(--line-strong);
   background: var(--surface-2);
@@ -188,7 +288,7 @@ onActivated(() => {
 }
 .search:focus-within {
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 .search input {
   flex: 1;
@@ -197,20 +297,21 @@ onActivated(() => {
   outline: 0;
   background: none;
   font: inherit;
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--ink);
 }
-.x {
+.clear-btn {
   display: grid;
   place-items: center;
   border: 0;
+  padding: 2px;
   background: none;
   color: var(--ink-3);
   cursor: pointer;
 }
 .chips {
   display: flex;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: wrap;
 }
 .list {
@@ -219,62 +320,124 @@ onActivated(() => {
   padding: 0;
   display: grid;
   gap: 6px;
+  max-height: 310px;
 }
 .row {
-  border-radius: 14px;
+  border-radius: 12px;
   border: 1px solid var(--line);
   background: var(--surface-2);
-  transition:
-    border-color 0.15s,
-    box-shadow 0.15s;
+  transition: border-color 0.15s;
 }
 .row:hover,
 .row.open {
   border-color: var(--line-strong);
 }
-.row.open {
-  box-shadow: var(--orbiq-shadow-sm);
-}
 .main {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 9px 12px;
+  gap: 10px;
+  padding: 7px 10px;
   cursor: pointer;
 }
+.orb-play {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  flex: none;
+  border-radius: 50%;
+}
+.orb-badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--btn-dark);
+  color: var(--btn-dark-ink);
+  border: 1.5px solid var(--surface-solid);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.18);
+  transition: transform 0.12s;
+}
+.orb-play:hover .orb-badge,
+.orb-badge.active {
+  background: var(--primary);
+  color: #fff;
+  transform: scale(1.06);
+}
+.mini-spin {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 .info {
-  flex: 1 1 40%;
+  flex: 1;
   min-width: 0;
 }
 .nm {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 13.5px;
-  font-weight: 600;
+  gap: 6px;
+  min-width: 0;
 }
-.lang {
-  font-size: 11.5px;
+.name-text {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lang-pill {
+  font-size: 11px;
   font-weight: 500;
   color: var(--ink-3);
+  background: var(--surface-sunk);
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
 }
-.sm-chip {
-  height: 19px;
+.selected-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   font-size: 10.5px;
+  font-weight: 600;
+  color: var(--primary);
+  background: var(--accent-soft);
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
 }
 .desc {
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--ink-3);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.ref {
-  flex: 0 1 38%;
-  min-width: 120px;
+.dur {
+  font-size: 11.5px;
+  color: var(--ink-3);
+  flex: none;
 }
 .chev {
   color: var(--ink-3);
+  flex: none;
   transition: transform 0.15s;
 }
 .open .chev {
@@ -282,50 +445,43 @@ onActivated(() => {
 }
 .detail {
   display: grid;
-  gap: 8px;
-  padding: 2px 12px 12px 62px;
+  gap: 6px;
+  padding: 2px 10px 10px 54px;
+  border-top: 1px solid var(--line);
+  margin-top: 2px;
+  padding-top: 8px;
 }
 .tags {
   display: flex;
-  gap: 5px;
+  gap: 4px;
   flex-wrap: wrap;
+}
+.tag-pill {
+  font-size: 11px;
+  color: var(--ink-2);
+  background: var(--surface-sunk);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 1px 7px;
 }
 .reftext {
   margin: 0;
-  font-size: 13px;
+  font-size: 12px;
   font-style: italic;
-  line-height: 1.55;
+  line-height: 1.5;
   color: var(--ink-2);
 }
-.try {
-  display: flex;
-  gap: 8px;
-  align-items: flex-end;
-}
-.try textarea {
-  flex: 1;
-}
-.take {
-  display: grid;
-  gap: 4px;
-  padding: 10px;
-  border-radius: 12px;
-  background: var(--surface-sunk);
-}
-.acts {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  flex-wrap: wrap;
-  padding-top: 2px;
+.ref-meta {
+  font-size: 11px;
+  color: var(--ink-3);
 }
 .sk {
   display: grid;
   gap: 6px;
 }
 .sk-row {
-  height: 56px;
-  border-radius: 14px;
+  height: 48px;
+  border-radius: 12px;
   background: var(--surface-sunk);
   animation: pulse 1.2s ease-in-out infinite;
 }
@@ -335,22 +491,14 @@ onActivated(() => {
   }
 }
 .empty {
-  margin: 4px 2px;
+  margin: 2px;
 }
-.link {
-  border: 0;
-  background: none;
-  padding: 0;
-  font: inherit;
-  color: var(--primary);
-  cursor: pointer;
-}
-@media (max-width: 520px) {
-  .ref {
+@media (max-width: 480px) {
+  .dur {
     display: none;
   }
   .detail {
-    padding-left: 12px;
+    padding-left: 10px;
   }
 }
 </style>

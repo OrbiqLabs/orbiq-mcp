@@ -3,7 +3,9 @@ import vue from '@vitejs/plugin-vue'
 import { viteSingleFile } from 'vite-plugin-singlefile'
 import { resolve } from 'node:path'
 
-// MCP App bundle: one self-contained HTML file (served as ui://orbiq/player.html), no external requests.
+const entry = process.env.WIDGET_ENTRY || 'player'
+
+// Standalone single-file MCP App bundle for one panel (no external requests).
 export default defineConfig({
   publicDir: false,
   plugins: [vue(), viteSingleFile({ removeViteModuleLoader: true })],
@@ -11,6 +13,6 @@ export default defineConfig({
     outDir: resolve(import.meta.dirname, '../internal/webui/widget'),
     emptyOutDir: false,
     target: 'es2022',
-    rollupOptions: { input: resolve(import.meta.dirname, 'player.html') },
+    rollupOptions: { input: resolve(import.meta.dirname, `${entry}.html`) },
   },
 })

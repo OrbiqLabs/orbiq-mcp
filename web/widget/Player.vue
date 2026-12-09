@@ -1,20 +1,18 @@
 <script setup lang="ts">
-// View for text_to_speech / text_to_dialogue: the take inline in the chat with a waveform
-// player, the transcript (tags highlighted), regenerate, try another voice, and the playground.
+// Standalone Player panel (ui://orbiq/player.html) for text_to_speech and text_to_dialogue.
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import Waveform from '../src/components/Waveform.vue'
 import VoiceOrb from '../src/components/VoiceOrb.vue'
 import Icon from '../src/components/Icon.vue'
-import VoiceSelect from './VoiceSelect.vue'
 import { highlight } from '../src/lib/tags'
 import { fmtTime } from '../src/lib/format'
 import {
   app,
-  call,
   cancelled,
   claimPlayback,
   connectError,
   generationAudio,
+  hostCaps,
   textOf,
   toolInput,
   toolName,
@@ -22,7 +20,6 @@ import {
   type GenResult,
   type ToolResult,
   type Turn,
-  type VoiceCard,
 } from './bridge'
 
 type Phase = 'waiting' | 'generating' | 'loading' | 'ready' | 'error'
@@ -30,14 +27,6 @@ type Phase = 'waiting' | 'generating' | 'loading' | 'ready' | 'error'
 const phase = ref<Phase>('waiting')
 const error = ref('')
 const res = shallowRef<GenResult | null>(null)
-
-// "drama-3:OQ2_M" -> "Drama-3 · OQ2_M"
-function modelText(id?: string): string {
-  if (!id) return 'Orbiq'
-  const [m, q] = id.split(':')
-  const name = m.replace(/(^|-)([a-z])/g, (_, s, c) => s + c.toUpperCase())
-  return q ? `${name} · ${q}` : name
-}
 const args = shallowRef<Record<string, any> | null>(null)
 const tool = ref('text_to_speech')
 const src = ref('')
@@ -46,28 +35,57 @@ const playing = ref(false)
 const time = ref(0)
 const expanded = ref(false)
 const busy = ref(false)
-const swapOpen = ref(false)
-const voices = shallowRef<VoiceCard[]>([])
-const swapVoice = ref('')
 let raf = 0
+
+function modelText(id?: string): string {
+  if (!id) return ''
+  const [m, q] = id.split(':')
+  const name = m.replace(/(^|-)([a-z])/g, (_, s, c) => s + c.toUpperCase())
+  return q ? `${name} · ${q}` : name
+}
 
 const turns = computed<Turn[]>(() => {
   if (res.value?.turns?.length) return res.value.turns
   const a = args.value
   if (!a) return []
-  if (Array.isArray(a.inputs)) return a.inputs.map((t: any) => ({ voice: t.voice_name ?? t.voice_id ?? '', voice_id: t.voice_id ?? t.voice_name ?? '', text: t.text ?? '' }))
+  if (Array.isArray(a.inputs)) {
+    return a.inputs.map((t: any) => ({
+      voice: t.voice_name ?? t.voice_id ?? '',
+      voice_id: t.voice_id ?? t.voice_name ?? '',
+      text: t.text ?? '',
+    }))
+  }
   return [{ voice: a.voice_name ?? a.voice_id ?? '', voice_id: a.voice_id ?? a.voice_name ?? '', text: a.text ?? '' }]
 })
+
 const speakers = computed(() => {
   const m = new Map<string, string>()
   turns.value.forEach((t) => m.set(t.voice_id || t.voice, t.voice))
   return [...m]
 })
-const single = computed(() => tool.value === 'text_to_speech' && turns.value.length === 1)
+
 const duration = computed(() => res.value?.duration_s ?? 0)
 const speed = computed(() => (res.value && res.value.wall_ms ? res.value.duration_s / (res.value.wall_ms / 1000) : 0))
 const progress = computed(() => (duration.value ? time.value / duration.value : 0))
-const longText = computed(() => turns.value.reduce((n, t) => n + t.text.length, 0) > 240 || turns.value.length > 3)
+const totalChars = computed(() => turns.value.reduce((n, t) => n + t.text.length, 0))
+const collapsible = computed(() => turns.value.length > 1 || totalChars.value > 140)
+
+const telemetry = computed(() => {
+  if (phase.value === 'generating') return 'Generating…'
+  if (!res.value) return ''
+  const parts = [`${duration.value.toFixed(1)} s`]
+  if (speed.value) parts.push(`${speed.value.toFixed(1)}×`)
+  const m = modelText(res.value.model)
+  if (m) parts.push(m)
+  return parts.join(' · ')
+})
+
+const toggleLabel = computed(() => {
+  if (turns.value.length > 1) {
+    return expanded.value ? 'Hide transcript' : `Show transcript (${turns.value.length} turns)`
+  }
+  return expanded.value ? 'Show less' : 'Show full transcript'
+})
 
 watch(toolName, (n) => n && (tool.value = n), { immediate: true })
 watch(
@@ -98,7 +116,6 @@ async function loadAudio(id: string) {
   try {
     src.value = (await generationAudio(id)).src
   } catch (e) {
-    // The take exists even if the host will not stream its audio into the view.
     error.value = (e as Error).message
   }
   phase.value = 'ready'
@@ -145,11 +162,13 @@ function seek(f: number) {
   time.value = a.currentTime
 }
 
-async function rerun(next: Record<string, any>) {
-  if (busy.value) return
+async function regenerate() {
+  if (busy.value || !args.value) return
   busy.value = true
   audio.value?.pause()
   phase.value = 'generating'
+  const next = { ...args.value }
+  delete next.seed
   try {
     const r = (await app.callServerTool({ name: tool.value, arguments: next })) as ToolResult
     args.value = next
@@ -163,33 +182,6 @@ async function rerun(next: Record<string, any>) {
   }
 }
 
-function regenerate() {
-  if (!args.value) return
-  const a = { ...args.value }
-  delete a.seed
-  void rerun(a)
-}
-
-async function openSwap() {
-  swapOpen.value = !swapOpen.value
-  if (swapOpen.value && !voices.value.length) {
-    try {
-      voices.value = (await call<{ voices: VoiceCard[] }>('search_voices')).voices
-    } catch (e) {
-      error.value = (e as Error).message
-    }
-  }
-  swapVoice.value = res.value?.turns?.[0]?.voice_id ?? ''
-}
-function trySwap() {
-  if (!args.value || !swapVoice.value) return
-  const a: Record<string, any> = { ...args.value, voice_id: swapVoice.value }
-  delete a.voice_name
-  delete a.seed
-  swapOpen.value = false
-  void rerun(a)
-}
-
 function openPlayground() {
   if (res.value?.playground_url) void app.openLink({ url: res.value.playground_url })
 }
@@ -199,114 +191,147 @@ onBeforeUnmount(() => cancelAnimationFrame(raf))
 
 <template>
   <div class="w-wrap">
-    <div class="w-card">
-      <header class="head">
+    <div class="w-card player-card">
+      <div class="meta-row">
         <div class="orbs">
-          <VoiceOrb v-for="[id, name] in speakers.slice(0, 3)" :key="id" :id="id" :name="name" :size="30" :playing="playing" />
+          <VoiceOrb v-for="[id, name] in speakers.slice(0, 3)" :key="id" :id="id" :name="name" :size="24" :playing="playing" />
           <span v-if="!speakers.length" class="orb-ph"></span>
         </div>
-        <div class="who">
-          <div class="names">{{ speakers.map(([, n]) => n).join(' · ') || 'Orbiq' }}</div>
-          <div class="sub">
-            {{ modelText(res?.model) }} · local GPU
-            <template v-if="res && speed"> · {{ speed.toFixed(1) }}× realtime</template>
-          </div>
-        </div>
+        <span class="names">{{ speakers.map(([, n]) => n).join(' · ') || 'Orbiq' }}</span>
+        <span v-if="telemetry" class="telemetry tabular">{{ telemetry }}</span>
         <span class="w-grow"></span>
-        <span v-if="phase === 'ready' || phase === 'loading'" class="dur tabular">{{ fmtTime(duration) }}</span>
-      </header>
+        <div v-if="res" class="actions">
+          <button
+            type="button"
+            class="w-btn ghost icon sm"
+            :disabled="busy || !args"
+            title="Regenerate"
+            aria-label="Regenerate"
+            @click="regenerate"
+          >
+            <Icon name="refresh" :size="14" />
+          </button>
+          <button
+            v-if="hostCaps.openLinks && res.playground_url"
+            type="button"
+            class="w-btn ghost icon sm"
+            title="Open in Playground"
+            aria-label="Open in Playground"
+            @click="openPlayground"
+          >
+            <Icon name="external" :size="14" />
+          </button>
+        </div>
+      </div>
 
-      <div class="player">
-        <button class="play" :disabled="phase !== 'ready' || !src" :aria-label="playing ? 'Pause' : 'Play'" @click="toggle">
+      <div class="audio-row">
+        <button
+          type="button"
+          class="play"
+          :disabled="phase !== 'ready' || !src"
+          :aria-label="playing ? 'Pause' : 'Play'"
+          @click="toggle"
+        >
           <span v-if="phase === 'generating' || phase === 'loading'" class="w-spin"></span>
-          <Icon v-else :name="playing ? 'pause' : 'play'" :size="17" />
+          <Icon v-else :name="playing ? 'pause' : 'play'" :size="15" />
         </button>
         <div class="wave-box">
-          <Waveform v-if="res && phase !== 'generating'" :peaks="res.peaks" :progress="progress" :height="40" :interactive="!!src" @seek="seek" />
+          <Waveform
+            v-if="res && phase !== 'generating'"
+            :peaks="res.peaks"
+            :progress="progress"
+            :height="34"
+            :interactive="!!src"
+            @seek="seek"
+          />
           <div v-else class="wave-ph" :class="{ live: phase === 'generating' }">
-            <span v-for="i in 48" :key="i" :style="{ animationDelay: (i % 12) * 0.08 + 's', height: 18 + ((i * 37) % 60) + '%' }"></span>
+            <span v-for="i in 44" :key="i" :style="{ animationDelay: (i % 12) * 0.08 + 's', height: 18 + ((i * 37) % 60) + '%' }"></span>
           </div>
         </div>
-        <span class="t tabular">{{ phase === 'generating' ? 'Generating…' : fmtTime(time) }}</span>
+        <span class="clock tabular">
+          <template v-if="phase === 'generating'">…</template>
+          <template v-else-if="res">{{ fmtTime(time) }} / {{ fmtTime(duration) }}</template>
+          <template v-else>0:00</template>
+        </span>
       </div>
 
-      <div v-if="phase === 'error' || (error && phase === 'ready')" class="w-err"><Icon name="alert" :size="15" /> {{ error }}</div>
-
-      <div v-if="turns.length" class="script" :class="{ clamp: longText && !expanded }">
-        <p v-for="(t, i) in turns" :key="i">
-          <strong v-if="turns.length > 1">{{ t.voice }}</strong>
-          <span v-html="highlight(t.text)"></span>
-        </p>
+      <div v-if="phase === 'error' || (error && phase === 'ready')" class="w-err">
+        <Icon name="alert" :size="15" /> {{ error }}
       </div>
-      <button v-if="longText" class="more" @click="expanded = !expanded">{{ expanded ? 'Show less' : 'Show full script' }}</button>
 
-      <div v-if="swapOpen" class="swap">
-        <span class="w-label">Try this line with another voice</span>
-        <div class="w-row">
-          <VoiceSelect v-model="swapVoice" :voices="voices" />
-          <span class="w-grow"></span>
-          <button class="w-btn dark" :disabled="!swapVoice || busy" @click="trySwap"><Icon name="sparkles" :size="14" /> Generate</button>
+      <template v-if="turns.length && turns.some((t) => t.text)">
+        <div class="transcript" :class="{ clamp: collapsible && !expanded }">
+          <p v-for="(t, i) in turns" :key="i">
+            <strong v-if="turns.length > 1">{{ t.voice }}:</strong>
+            <span v-html="highlight(t.text)"></span>
+          </p>
         </div>
-      </div>
+        <button v-if="collapsible" type="button" class="toggle-btn" @click="expanded = !expanded">
+          {{ toggleLabel }}
+        </button>
+      </template>
 
-      <footer v-if="res" class="foot">
-        <button class="w-btn" :disabled="busy || !args" title="New take with a fresh seed" @click="regenerate">
-          <Icon name="refresh" :size="14" /> {{ busy ? 'Generating…' : 'Regenerate' }}
-        </button>
-        <button v-if="single" class="w-btn" :class="{ on: swapOpen }" :disabled="busy" @click="openSwap">
-          <Icon name="voices" :size="14" /> Change voice
-        </button>
-        <button class="w-btn ghost" title="Open this take in the Orbiq playground" @click="openPlayground">
-          <Icon name="external" :size="14" /> Playground
-        </button>
-        <span class="w-grow"></span>
-        <span class="meta tabular" :title="res.file_path">seed {{ res.seed }}<template v-if="res.file_path"> · saved</template></span>
-      </footer>
       <audio ref="audio" :src="src || undefined" preload="auto" @play="onPlay" @pause="playing = false" @ended="playing = false"></audio>
     </div>
   </div>
 </template>
 
 <style scoped>
-.head {
+.player-card {
+  gap: 8px;
+}
+.meta-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  min-width: 0;
+  min-height: 26px;
 }
 .orbs {
   display: flex;
+  flex: none;
 }
 .orbs > * + * {
-  margin-left: -10px;
+  margin-left: -7px;
 }
 .orb-ph {
-  width: 30px;
-  height: 30px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   background: var(--surface-sunk);
 }
 .names {
   font-weight: 600;
-  font-size: 13.5px;
+  font-size: 13px;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.sub {
+.telemetry {
   font-size: 11.5px;
   color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.dur {
-  font-size: 12px;
-  color: var(--ink-3);
+.actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  color: var(--ink-2);
 }
-.player {
+.audio-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 .play {
   display: grid;
   place-items: center;
-  width: 42px;
-  height: 42px;
+  width: 36px;
+  height: 36px;
   flex: none;
   border-radius: 50%;
   border: 0;
@@ -320,6 +345,7 @@ onBeforeUnmount(() => cancelAnimationFrame(raf))
   transform: scale(0.94);
 }
 .play:disabled {
+  opacity: 0.6;
   cursor: default;
 }
 .wave-box {
@@ -327,7 +353,7 @@ onBeforeUnmount(() => cancelAnimationFrame(raf))
   min-width: 0;
 }
 .wave-ph {
-  height: 40px;
+  height: 34px;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -346,63 +372,46 @@ onBeforeUnmount(() => cancelAnimationFrame(raf))
     transform: scaleY(0.35);
   }
 }
-.t {
-  font-size: 12px;
+.clock {
+  font-size: 11.5px;
+  color: var(--ink-3);
+  white-space: nowrap;
+  flex: none;
+}
+.transcript {
+  font-size: 12.5px;
+  line-height: 1.5;
   color: var(--ink-2);
-  min-width: 40px;
-  text-align: right;
 }
-.script {
-  font-size: 14px;
-  line-height: 1.6;
-  color: var(--ink);
-}
-.script p {
+.transcript p {
   margin: 0;
 }
-.script p + p {
-  margin-top: 6px;
+.transcript p + p {
+  margin-top: 3px;
 }
-.script strong {
+.transcript strong {
   font-weight: 600;
-  margin-right: 6px;
-  color: var(--ink-2);
+  margin-right: 5px;
+  color: var(--ink);
 }
-.script.clamp {
-  max-height: 4.8em;
+.transcript.clamp {
+  max-height: 3em;
   overflow: hidden;
   mask-image: linear-gradient(180deg, #000 55%, transparent);
 }
-.more {
+.toggle-btn {
   justify-self: start;
-  margin-top: -6px;
+  margin-top: -2px;
   border: 0;
   background: none;
   padding: 0;
-  font-size: 12px;
-  color: var(--primary);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-3);
   cursor: pointer;
 }
-.swap {
-  display: grid;
-  gap: 8px;
-  padding: 12px;
-  border-radius: 14px;
-  background: var(--surface-sunk);
-}
-.foot {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-}
-.w-btn.on {
-  border-color: var(--primary);
-}
-.meta {
-  font-size: 11.5px;
-  color: var(--ink-3);
+.toggle-btn:hover {
+  color: var(--primary);
 }
 </style>

@@ -2,29 +2,42 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>MCP App harness</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Orbiq MCP App Harness</title>
     <style>
-      body { margin: 0; padding: 32px; font: 14px system-ui; background: #f5f4ef; color: #222; }
-      body.dark { background: #1f1f1d; color: #eee; }
-      .chat { max-width: 720px; margin: 0 auto; display: grid; gap: 14px; }
-      .bubble { padding: 12px 16px; border-radius: 14px; background: #fff; }
-      body.dark .bubble { background: #2b2b29; }
-      iframe { width: 100%; border: 0; height: 120px; display: block; }
-      .bar { display: flex; gap: 8px; }
+      :root { color-scheme: light; }
+      body { margin: 0; padding: 28px 20px; font: 14px/1.45 system-ui, -apple-system, sans-serif; background: #f2f1ec; color: #1d2019; }
+      body.dark { color-scheme: dark; background: #191b16; color: #eceee6; }
+      .chat { max-width: 680px; margin: 0 auto; display: grid; gap: 12px; }
+      .bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; }
+      .bar a, .bar button {
+        display: inline-flex; align-items: center; height: 28px; padding: 0 10px;
+        border-radius: 999px; border: 1px solid rgb(0 0 0 / 0.12); background: rgb(255 255 255 / 0.72);
+        color: inherit; text-decoration: none; cursor: pointer; font: inherit; font-size: 12px;
+      }
+      body.dark .bar a, body.dark .bar button { border-color: rgb(255 255 255 / 0.14); background: rgb(255 255 255 / 0.08); }
+      .bar a.on { background: #1b2513; color: #f4f7ea; border-color: transparent; }
+      body.dark .bar a.on { background: #eaf0d8; color: #141a0b; }
+      .log { margin-left: auto; font-size: 11.5px; opacity: 0.65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
+      .bubble { padding: 10px 14px; border-radius: 12px; background: rgb(255 255 255 / 0.72); border: 1px solid rgb(0 0 0 / 0.06); font-size: 13px; }
+      body.dark .bubble { background: rgb(255 255 255 / 0.06); border-color: rgb(255 255 255 / 0.08); }
+      iframe { width: 100%; border: 0; height: 140px; display: block; background: transparent; }
     </style>
   </head>
   <body>
     <div class="chat">
       <div class="bar">
-        <button id="theme">toggle theme</button>
-        <a data-tool="text_to_dialogue" href="?tool=text_to_dialogue">player</a>
-        <a data-tool="open_studio" href="?tool=open_studio">studio</a>
+        <button id="theme" type="button">Theme: light</button>
+        <button id="caps" type="button">Caps: full</button>
+        <a data-tool="text_to_speech" href="?tool=text_to_speech">player (tts)</a>
+        <a data-tool="text_to_dialogue" href="?tool=text_to_dialogue">player (dialogue)</a>
+        <a data-tool="open_studio" href="?tool=open_studio">composer</a>
         <a data-tool="search_voices" href="?tool=search_voices">voices</a>
-        <a data-tool="open_voice_lab" href="?tool=open_voice_lab">lab</a>
-        <span id="log"></span>
+        <a data-tool="open_voice_lab" href="?tool=open_voice_lab">clone</a>
+        <span id="log" class="log"></span>
       </div>
-      <div class="bubble">Orbiq tool call</div>
-      <iframe id="app" sandbox="allow-scripts allow-same-origin"></iframe>
+      <div class="bubble" id="prompt">Orbiq tool call</div>
+      <iframe id="app" sandbox="allow-scripts allow-same-origin" allow="microphone"></iframe>
     </div>
     <script type="module" src="/dev/host.ts"></script>
   </body>

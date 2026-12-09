@@ -5,9 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vue-tsc --noEmit && vite build && vite build --config vite.widget.config.ts",
+    "build": "vue-tsc --noEmit && vite build && node scripts/build-widgets.mjs",
     "build:app": "vite build",
-    "build:widget": "vite build --config vite.widget.config.ts",
+    "build:widget": "node scripts/build-widgets.mjs",
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
