@@ -109,7 +109,7 @@ func runServe(args []string) error {
 	apiSrv := &api.Server{A: a}
 	mux := http.NewServeMux()
 	apiSrv.Routes(mux)
-	mcpSrv := mcpserver.New(&mcpserver.LocalBackend{A: a, API: apiSrv}, mcpserver.Options{PlayerHTML: webui.PlayerHTML()})
+	mcpSrv := mcpserver.New(&mcpserver.LocalBackend{A: a, API: apiSrv}, mcpserver.Options{Widgets: webui.Widgets()})
 	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return mcpSrv }, nil))
 	mux.Handle("/", webui.Handler())
 
@@ -204,7 +204,7 @@ func runStdio() error {
 	}
 	c := cfg.Get()
 	b := mcpserver.NewRemote(base, c.OutputDir, c.OutputMode)
-	srv := mcpserver.New(b, mcpserver.Options{PlayerHTML: webui.PlayerHTML()})
+	srv := mcpserver.New(b, mcpserver.Options{Widgets: webui.Widgets()})
 	return srv.Run(context.Background(), &mcp.StdioTransport{})
 }
 

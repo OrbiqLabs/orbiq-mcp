@@ -1,4 +1,4 @@
-// Package webui embeds the built Vue playground (dist/) and the MCP App player (widget/).
+// Package webui embeds the built Vue playground (dist/) and the modular MCP Apps (widget/).
 // Build them with `npm run build` in web/ before `go build`; without a build the daemon
 // serves a short notice instead of the UI.
 package webui
@@ -17,13 +17,37 @@ var dist embed.FS
 //go:embed all:widget
 var widget embed.FS
 
-// PlayerHTML is the single-file MCP App bundle (nil when not built).
-func PlayerHTML() []byte {
-	b, err := widget.ReadFile("widget/player.html")
-	if err != nil {
-		return nil
+var widgetNames = []string{"player", "composer", "voices", "clone"}
+
+// WidgetHTML returns the built single-file MCP App bundle for name
+// ("player", "composer", "voices", "clone"), or nil when not built.
+func WidgetHTML(name string) []byte {
+	for _, k := range widgetNames {
+		if k == name {
+			b, err := widget.ReadFile("widget/" + name + ".html")
+			if err != nil {
+				return nil
+			}
+			return b
+		}
 	}
-	return b
+	return nil
+}
+
+// Widgets returns the built single-file MCP App bundles keyed by widget name.
+func Widgets() map[string][]byte {
+	out := make(map[string][]byte, len(widgetNames))
+	for _, k := range widgetNames {
+		if b := WidgetHTML(k); len(b) > 0 {
+			out[k] = b
+		}
+	}
+	return out
+}
+
+// PlayerHTML is the single-file MCP App player bundle (nil when not built).
+func PlayerHTML() []byte {
+	return WidgetHTML("player")
 }
 
 // Handler serves the SPA: hashed assets are immutable, everything else falls back to index.html.

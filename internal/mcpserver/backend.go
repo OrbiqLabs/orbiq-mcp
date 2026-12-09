@@ -31,7 +31,7 @@ type Backend interface {
 	Generate(ctx context.Context, req synth.Request) (store.Item, error)
 	Audio(ctx context.Context, historyID string) ([]byte, error)
 	History(ctx context.Context, search string, limit int) ([]store.Item, error)
-	Setup(ctx context.Context) error
+	Setup(ctx context.Context, upgradeEngine bool) error
 	UIURL() string
 	OutputDir() string
 	OutputMode() string
@@ -84,7 +84,9 @@ func (b *LocalBackend) History(_ context.Context, search string, limit int) ([]s
 	return items, nil
 }
 
-func (b *LocalBackend) Setup(context.Context) error { return b.A.RunSetup() }
+func (b *LocalBackend) Setup(_ context.Context, upgradeEngine bool) error {
+	return b.A.RunSetupWithOptions(app.SetupOptions{UpgradeEngine: upgradeEngine})
+}
 
 func (b *LocalBackend) UIURL() string      { return "http://" + b.A.Cfg.Get().Listen }
 func (b *LocalBackend) OutputDir() string  { return b.A.Cfg.Get().OutputDir }
@@ -201,8 +203,11 @@ func (b *RemoteBackend) History(ctx context.Context, search string, limit int) (
 	return r.Items, b.do(ctx, http.MethodGet, "/api/history?"+q.Encode(), nil, "", &r)
 }
 
-func (b *RemoteBackend) Setup(ctx context.Context) error {
-	return b.do(ctx, http.MethodPost, "/api/setup", nil, "", nil)
+func (b *RemoteBackend) Setup(ctx context.Context, upgradeEngine bool) error {
+	body, _ := json.Marshal(struct {
+		UpgradeEngine bool `json:"upgrade_engine"`
+	}{UpgradeEngine: upgradeEngine})
+	return b.do(ctx, http.MethodPost, "/api/setup", bytes.NewReader(body), "application/json", nil)
 }
 
 func (b *RemoteBackend) UIURL() string      { return b.Base }

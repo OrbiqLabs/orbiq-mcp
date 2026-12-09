@@ -43,23 +43,77 @@ func main() {
 
 	tools, err := s.ListTools(ctx, nil)
 	must(err)
+	toolMeta := make(map[string]map[string]any, len(tools.Tools))
 	for _, tl := range tools.Tools {
 		ui := ""
 		if m, ok := tl.Meta["ui"].(map[string]any); ok {
 			ui = fmt.Sprint(m)
+			toolMeta[tl.Name] = m
 		}
 		fmt.Printf("  tool %-18s %s\n", tl.Name, ui)
 	}
+	wantToolUI := map[string]string{
+		"text_to_speech":   "ui://orbiq/player.html",
+		"text_to_dialogue": "ui://orbiq/player.html",
+		"open_studio":      "ui://orbiq/composer.html",
+		"search_voices":    "ui://orbiq/voices.html",
+		"open_voice_lab":   "ui://orbiq/clone.html",
+	}
+	for name, wantURI := range wantToolUI {
+		m := toolMeta[name]
+		if m == nil || m["resourceUri"] != wantURI {
+			must(fmt.Errorf("tool %s expected resourceUri %s, got %v", name, wantURI, m))
+		}
+	}
+	for _, name := range []string{"get_voice", "voice_clone", "list_models", "check_status", "setup_engine", "get_history", "play_audio"} {
+		if m := toolMeta[name]; m != nil && m["resourceUri"] != nil {
+			must(fmt.Errorf("headless tool %s must not have ui.resourceUri, got %v", name, m["resourceUri"]))
+		}
+	}
+	for _, name := range []string{"get_audio_clip", "get_voice_sample", "create_voice"} {
+		m := toolMeta[name]
+		if m == nil || m["resourceUri"] != nil {
+			must(fmt.Errorf("app-only tool %s must have ui metadata without resourceUri, got %v", name, m))
+		}
+		vis, _ := m["visibility"].([]any)
+		if len(vis) != 1 || vis[0] != "app" {
+			must(fmt.Errorf("app-only tool %s expected visibility [app], got %v", name, m["visibility"]))
+		}
+	}
+
 	res, err := s.ListResources(ctx, nil)
 	must(err)
+	seenRes := make(map[string]bool, len(res.Resources))
 	for _, r := range res.Resources {
+		seenRes[r.URI] = true
 		fmt.Printf("  resource %s (%s)\n", r.URI, r.MIMEType)
 	}
-	rr, err := s.ReadResource(ctx, &mcp.ReadResourceParams{URI: "ui://orbiq/player.html"})
-	must(err)
-	for _, c := range rr.Contents {
-		meta, _ := json.Marshal(c.Meta)
-		fmt.Printf("  ui resource: %s %d bytes meta=%s\n", c.MIMEType, len(c.Text), meta)
+	const maxWidgetBytes = 450 * 1024
+	wantURIs := []string{
+		"ui://orbiq/player.html",
+		"ui://orbiq/composer.html",
+		"ui://orbiq/voices.html",
+		"ui://orbiq/clone.html",
+	}
+	for _, uri := range wantURIs {
+		if !seenRes[uri] {
+			must(fmt.Errorf("missing resource %s", uri))
+		}
+		rr, err := s.ReadResource(ctx, &mcp.ReadResourceParams{URI: uri})
+		must(err)
+		if len(rr.Contents) == 0 {
+			must(fmt.Errorf("empty contents for %s", uri))
+		}
+		for _, c := range rr.Contents {
+			if c.MIMEType != "text/html;profile=mcp-app" {
+				must(fmt.Errorf("resource %s unexpected MIME %q", uri, c.MIMEType))
+			}
+			if len(c.Text) == 0 || len(c.Text) >= maxWidgetBytes {
+				must(fmt.Errorf("resource %s size %d out of bounds (1..%d)", uri, len(c.Text), maxWidgetBytes-1))
+			}
+			meta, _ := json.Marshal(c.Meta)
+			fmt.Printf("  ui resource %s: %s %d bytes meta=%s\n", uri, c.MIMEType, len(c.Text), meta)
+		}
 	}
 
 	st, err := s.CallTool(ctx, &mcp.CallToolParams{Name: "check_status"})

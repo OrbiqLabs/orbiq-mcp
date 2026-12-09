@@ -40,11 +40,12 @@ Writing for Orbiq models (same style as ElevenLabs v3/v4 audio tags):
 - Scoped tags change only the enclosed words: <whisper>…</whisper>, <emphasis>…</emphasis>, <soft>…</soft>, <fast>…</fast>, <slow>…</slow>.
 - Punctuation shapes rhythm: ellipses for hesitation, exclamation marks for energy.
 - For conversations use text_to_dialogue with one voice per turn.
-Call search_voices to find voice_ids. A new voice needs a 5–15 s clean WAV and its exact transcript (voice_clone). Generated files are saved locally; mention the path to the user. Generation runs on the local GPU at roughly 2x real time, so long texts take a while.`
+Call search_voices to find voice_ids. A new voice needs a 5–15 s clean WAV and its exact transcript (voice_clone). Generated files are saved locally; mention the path to the user. Generation runs on the local GPU at roughly 3x real time on a 6 GB GPU, with native long-form synthesis (rolling prosody continuity and anti-loop protection) and a 4-voice reference cache for smooth multi-speaker dialogue.`
 
 // Options configure tool registration.
 type Options struct {
-	PlayerHTML []byte // built MCP App bundle; nil disables the UI resource
+	Widgets    map[string][]byte // keys: "player", "composer", "voices", "clone"
+	PlayerHTML []byte            // legacy fallback if Widgets is nil/empty
 }
 
 func boolPtr(b bool) *bool { return &b }
@@ -58,7 +59,7 @@ func viewMeta(uri string) mcp.Meta {
 
 // appOnlyMeta marks a helper tool that only the views may call (hidden from the model).
 func appOnlyMeta() mcp.Meta {
-	return mcp.Meta{"ui": map[string]any{"resourceUri": PlayerURI, "visibility": []string{"app"}}}
+	return mcp.Meta{"ui": map[string]any{"visibility": []string{"app"}}}
 }
 
 // New builds an MCP server bound to backend b.
@@ -70,23 +71,35 @@ func New(b Backend, opt Options) *mcp.Server {
 		WebsiteURL: "https://github.com/OrbiqLabs/orbiq-mcp",
 	}, &mcp.ServerOptions{Instructions: instructions})
 	h := &handlers{b: b}
-	withUI := len(opt.PlayerHTML) > 0
+
+	widgets := make(map[string][]byte, 4)
+	for k, v := range opt.Widgets {
+		if len(v) > 0 {
+			widgets[k] = v
+		}
+	}
+	if len(widgets) == 0 && len(opt.PlayerHTML) > 0 {
+		widgets["player"] = opt.PlayerHTML
+	}
+	hasPlayer := len(widgets["player"]) > 0
+	hasComposer := len(widgets["composer"]) > 0
+	hasVoices := len(widgets["voices"]) > 0
 
 	ttsTool := &mcp.Tool{
 		Name:  "text_to_speech",
 		Title: "Text to speech",
 		Description: `Convert text to speech with a voice from the library and save it as a WAV file. Supports audio tags ([excited], [whispers], [laughs], <whisper>…</whisper>). Give voice_name or voice_id (not both); defaults to the first voice. Runs on the local GPU.
 
-⚠️ Uses the user's GPU for roughly half the audio length. Returns the saved file path.`,
+⚠️ Uses the user's GPU (~3x real time on a 6 GB GPU; native long-form synthesis with rolling prosody & anti-loop protection on orbiq-engine v0.2.0+). Returns the saved file path.`,
 		Annotations: &mcp.ToolAnnotations{Title: "Text to speech", OpenWorldHint: boolPtr(false), DestructiveHint: boolPtr(false)},
 	}
 	dialogueTool := &mcp.Tool{
 		Name:        "text_to_dialogue",
 		Title:       "Text to dialogue",
-		Description: `Generate a multi-speaker conversation: each input is one turn with its own voice. Turns are rendered in order and joined into one WAV with natural gaps. Audio tags work inside each turn.`,
+		Description: `Generate a multi-speaker conversation: each input is one turn with its own voice. Turns are rendered in natural script order (up to 4 voices kept hot in the v0.2.0+ reference cache) and joined into one WAV with natural gaps. Audio tags work inside each turn.`,
 		Annotations: &mcp.ToolAnnotations{Title: "Text to dialogue", OpenWorldHint: boolPtr(false), DestructiveHint: boolPtr(false)},
 	}
-	if withUI {
+	if hasPlayer {
 		ttsTool.Meta = uiMeta()
 		dialogueTool.Meta = uiMeta()
 	}
@@ -96,7 +109,7 @@ func New(b Backend, opt Options) *mcp.Server {
 	searchTool := &mcp.Tool{
 		Name:        "search_voices",
 		Title:       "Search voices",
-		Description: "Search the local voice library by name, description, language or tag. Returns voice_id, name, language and description, and shows the voice browser (listen, try a line, pick a voice) inline.",
+		Description: "Search the local voice library by name, description, language or tag. Returns voice_id, name, language and description, and shows the standalone voice browser (preview reference clips and pick a voice) inline.",
 		Annotations: &mcp.ToolAnnotations{Title: "Search voices", ReadOnlyHint: true, OpenWorldHint: boolPtr(false)},
 	}
 	getVoiceTool := &mcp.Tool{
@@ -105,9 +118,8 @@ func New(b Backend, opt Options) *mcp.Server {
 		Description: "Get details of one voice by voice_id, including its reference transcript.",
 		Annotations: &mcp.ToolAnnotations{Title: "Get voice", ReadOnlyHint: true, OpenWorldHint: boolPtr(false)},
 	}
-	if withUI {
+	if hasVoices {
 		searchTool.Meta = viewMeta(VoicesURI)
-		getVoiceTool.Meta = viewMeta(VoicesURI)
 	}
 	mcp.AddTool(s, searchTool, h.searchVoices)
 	mcp.AddTool(s, getVoiceTool, h.getVoice)
@@ -132,7 +144,7 @@ func New(b Backend, opt Options) *mcp.Server {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "setup_engine",
 		Title:       "Set up engine",
-		Description: `Download whatever is missing (engine binaries from GitHub, the configured model's weights from Hugging Face, sample voices) and start the engine. Returns immediately; poll check_status for progress. Only call this when check_status says something is missing and the user agrees to the download.`,
+		Description: `Download whatever is missing (engine binaries from GitHub, the configured model's weights from Hugging Face, sample voices) and start the engine. Pass upgrade_engine: true to update an existing managed engine to the latest GitHub release (e.g. v0.2.0). Returns immediately; poll check_status for progress. Only call this when check_status says something is missing/outdated and the user agrees to the download.`,
 		Annotations: &mcp.ToolAnnotations{Title: "Set up engine", OpenWorldHint: boolPtr(true), DestructiveHint: boolPtr(false), IdempotentHint: true},
 	}, h.setupEngine)
 	mcp.AddTool(s, &mcp.Tool{
@@ -148,15 +160,17 @@ func New(b Backend, opt Options) *mcp.Server {
 		Annotations: &mcp.ToolAnnotations{Title: "Play audio", OpenWorldHint: boolPtr(false), DestructiveHint: boolPtr(false)},
 	}, h.playAudio)
 
-	if withUI {
+	if hasPlayer || hasComposer {
 		mcp.AddTool(s, &mcp.Tool{
 			Name:        "get_audio_clip",
 			Title:       "Get audio clip (player)",
-			Description: "Used by the Orbiq player view to fetch the audio of a generation.",
+			Description: "Used by the Orbiq player and composer views to fetch the audio of a generation.",
 			Meta:        appOnlyMeta(),
 			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolPtr(false)},
 		}, h.getAudioClip)
-		h.registerApps(s, opt.PlayerHTML)
+	}
+	if len(widgets) > 0 {
+		h.registerApps(s, widgets)
 	}
 	s.AddResourceTemplate(&mcp.ResourceTemplate{
 		URITemplate: audioResource + "{id}.wav",
@@ -198,6 +212,29 @@ func (s SamplingInput) params() (engine.SpeechParams, bool) {
 		p.Seed = uint64(max(*s.Seed, 0))
 	}
 	return p, random
+}
+
+func (s SamplingInput) overrides() map[string]any {
+	m := map[string]any{}
+	if s.Temperature != nil {
+		m["temperature"] = clamp(*s.Temperature, 0.05, 1.5)
+	}
+	if s.TopP != nil {
+		m["top_p"] = clamp(*s.TopP, 0.05, 1)
+	}
+	if s.TopK != nil {
+		m["top_k"] = int(clamp(float64(*s.TopK), 1, 500))
+	}
+	if s.RepetitionPenalty != nil {
+		m["repetition_penalty"] = clamp(*s.RepetitionPenalty, 0.8, 2)
+	}
+	if s.Seed != nil {
+		m["seed"] = max(*s.Seed, 0)
+	}
+	if len(m) == 0 {
+		return nil
+	}
+	return m
 }
 
 func clamp(v, lo, hi float64) float64 { return min(max(v, lo), hi) }
@@ -252,6 +289,10 @@ type PlayInput struct {
 
 type ClipInput struct {
 	HistoryID string `json:"history_id" jsonschema:"history_id of the generation"`
+}
+
+type SetupInput struct {
+	UpgradeEngine bool `json:"upgrade_engine,omitempty" jsonschema:"upgrade the managed orbiq-engine binary to the latest GitHub release"`
 }
 
 type Empty struct{}
@@ -493,7 +534,7 @@ func (h *handlers) searchVoices(ctx context.Context, _ *mcp.CallToolRequest, in 
 		out[i] = summarize(v)
 	}
 	return textAndStructured(map[string]any{"voices": out},
-		map[string]any{"view": "voices", "search": in.Search, "voices": cards(vs)}), nil, nil
+		map[string]any{"search": in.Search, "voices": cards(vs), "model": h.viewModel(ctx)}), nil, nil
 }
 
 func (h *handlers) getVoice(ctx context.Context, _ *mcp.CallToolRequest, in VoiceIDInput) (*mcp.CallToolResult, any, error) {
@@ -501,8 +542,7 @@ func (h *handlers) getVoice(ctx context.Context, _ *mcp.CallToolRequest, in Voic
 	if err != nil {
 		return errResult(err), nil, nil
 	}
-	return textAndStructured(map[string]any{"voice": summarize(v), "ref_text": v.RefText, "created_at": v.CreatedAt},
-		map[string]any{"view": "voices", "focus": v.ID, "voices": []voiceCard{card(v)}}), nil, nil
+	return jsonResult(map[string]any{"voice": summarize(v), "ref_text": v.RefText, "created_at": v.CreatedAt}), nil, nil
 }
 
 func (h *handlers) voiceClone(ctx context.Context, _ *mcp.CallToolRequest, in CloneInput) (*mcp.CallToolResult, any, error) {
@@ -560,6 +600,9 @@ func (h *handlers) listModels(ctx context.Context, _ *mcp.CallToolRequest, _ Emp
 			m["quant"] = r.Quant
 			m["installed"] = r.ModelOK
 			m["engine"] = st.Engine.State
+			if r.EngineVersion != "" {
+				m["engine_version"] = r.EngineVersion
+			}
 			if hl := st.Engine.Health; hl != nil {
 				m["tier"] = tierName(hl.ActiveTier)
 				m["vram_used_mib"] = hl.VRAMUsedBytes >> 20
@@ -595,7 +638,11 @@ func (h *handlers) checkStatus(ctx context.Context, _ *mcp.CallToolRequest, _ Em
 		lines = append(lines, "Engine error: "+st.Engine.Error)
 	}
 	if !r.External {
-		lines = append(lines, fmt.Sprintf("Engine installed: %v · Model %s downloaded: %v", r.EngineOK, r.Model.Label(r.Quant), r.ModelOK))
+		engVer := ""
+		if r.EngineVersion != "" {
+			engVer = " (" + r.EngineVersion + ")"
+		}
+		lines = append(lines, fmt.Sprintf("Engine installed: %v%s · Model %s downloaded: %v", r.EngineOK, engVer, r.Model.Label(r.Quant), r.ModelOK))
 	}
 	if st.GPU != nil {
 		g := fmt.Sprintf("GPU: %s · %d/%d MiB used", st.GPU.Name, st.GPU.MemUsedMiB, st.GPU.MemTotalMiB)
@@ -622,15 +669,19 @@ func (h *handlers) checkStatus(ctx context.Context, _ *mcp.CallToolRequest, _ Em
 	return res, nil, nil
 }
 
-func (h *handlers) setupEngine(ctx context.Context, _ *mcp.CallToolRequest, _ Empty) (*mcp.CallToolResult, any, error) {
-	if err := h.b.Setup(ctx); err != nil {
+func (h *handlers) setupEngine(ctx context.Context, _ *mcp.CallToolRequest, in SetupInput) (*mcp.CallToolResult, any, error) {
+	if err := h.b.Setup(ctx, in.UpgradeEngine); err != nil {
 		return errResult(err), nil, nil
 	}
-	msg := "Setup started. It downloads the engine (~7 MB), the model weights and sample voices, then loads the model into VRAM. Progress: check_status, or open " + h.b.UIURL()
+	verb := "Setup"
+	if in.UpgradeEngine {
+		verb = "Engine upgrade / setup"
+	}
+	msg := verb + " started. It downloads the engine (~7 MB), the model weights and sample voices, then loads the model into VRAM. Progress: check_status, or open " + h.b.UIURL()
 	if st, err := h.b.Status(ctx); err == nil {
 		r := st.Readiness
-		msg = fmt.Sprintf("Setup started. It downloads the engine (~7 MB), %s (%s, resumable) and sample voices, then loads the model into VRAM. Progress: check_status, or open %s",
-			r.Model.Label(r.Quant), sizeHint(r.Model, r.Quant), h.b.UIURL())
+		msg = fmt.Sprintf("%s started. It downloads the engine (~7 MB), %s (%s, resumable) and sample voices, then loads the model into VRAM. Progress: check_status, or open %s",
+			verb, r.Model.Label(r.Quant), sizeHint(r.Model, r.Quant), h.b.UIURL())
 	}
 	return textResult(msg), nil, nil
 }

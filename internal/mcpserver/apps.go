@@ -1,11 +1,9 @@
 package mcpserver
 
-// MCP App views. One single-file bundle serves every view; each view has its own
-// ui:// resource whose HTML carries data-view on <html>, so the bundle knows what
-// to render before any tool data arrives.
+// MCP App views. Four independent single-file bundles under internal/webui/widget/
+// serve one focused purpose each with zero tab bars or cross-panel navigation.
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -21,83 +19,88 @@ import (
 )
 
 const (
-	VoicesURI = "ui://orbiq/voices.html"
-	StudioURI = "ui://orbiq/studio.html"
-	LabURI    = "ui://orbiq/voice-lab.html"
+	ComposerURI = "ui://orbiq/composer.html"
+	VoicesURI   = "ui://orbiq/voices.html"
+	CloneURI    = "ui://orbiq/clone.html"
 )
 
 type appView struct {
-	uri, name, title, desc, view string
-	meta                         map[string]any
+	key, uri, name, title, desc string
+	meta                        map[string]any
 }
 
 var appViews = []appView{
-	{PlayerURI, "orbiq-player", "Orbiq player", "Inline player for a generation: waveform, transcript, regenerate, switch voice.", "player", nil},
-	{VoicesURI, "orbiq-voices", "Orbiq voices", "Voice browser: listen to references, try a line, pick a voice.", "voices", nil},
-	{StudioURI, "orbiq-studio", "Orbiq studio", "Inline studio: multi-speaker script with audio tags, voice picker and generation.", "studio", nil},
-	{LabURI, "orbiq-voice-lab", "Orbiq voice lab", "Clone a voice by uploading or recording a reference.", "lab",
+	{"player", PlayerURI, "orbiq-player", "Orbiq player", "Compact inline audio player for generated speech and dialogue.", nil},
+	{"composer", ComposerURI, "orbiq-composer", "Orbiq composer", "Focused inline speech composer: speaker selection, script editor, audio tags and generation.", nil},
+	{"voices", VoicesURI, "orbiq-voices", "Orbiq voices", "Standalone voice library browser: preview reference clips and pick a voice.", nil},
+	{"clone", CloneURI, "orbiq-clone", "Orbiq voice clone", "Zero-shot voice cloning card: upload or record 5-15 s of speech and create a voice.",
 		map[string]any{"permissions": map[string]any{"microphone": map[string]any{}}}},
 }
 
-func (h *handlers) registerApps(s *mcp.Server, bundle []byte) {
+func (h *handlers) registerApps(s *mcp.Server, widgets map[string][]byte) {
 	for _, v := range appViews {
-		html := withView(bundle, v.view)
+		bundle := widgets[v.key]
+		if len(bundle) == 0 {
+			continue
+		}
 		ui := map[string]any{"prefersBorder": false}
 		for k, x := range v.meta {
 			ui[k] = x
 		}
 		meta := mcp.Meta{"ui": ui}
 		uri := v.uri
+		html := string(bundle)
 		s.AddResource(&mcp.Resource{URI: uri, Name: v.name, Title: v.title, Description: v.desc, MIMEType: AppMIME, Meta: meta},
 			func(context.Context, *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 				return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: uri, MIMEType: AppMIME, Text: html, Meta: meta}}}, nil
 			})
 	}
 
-	mcp.AddTool(s, &mcp.Tool{
-		Name:  "open_studio",
-		Title: "Open the speech studio",
-		Description: `Open an interactive text-to-speech studio inline in the chat. The user writes or edits a script, picks a voice per speaker (multi-speaker dialogue), inserts audio tags, generates and listens to takes without leaving the conversation.
-Use it when the user wants to experiment, compare voices or edit a script by hand. Optionally pre-fill it with text and a voice, or with dialogue turns.`,
-		Meta:        viewMeta(StudioURI),
-		Annotations: &mcp.ToolAnnotations{Title: "Open the speech studio", ReadOnlyHint: true, OpenWorldHint: boolPtr(false)},
-	}, h.openStudio)
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "open_voice_lab",
-		Title:       "Open the voice lab",
-		Description: `Open the voice lab inline: the user uploads or records 5-15 s of speech, types what was said, listens back and creates a cloned voice, then tries it on a line. Use it when the user wants to clone a voice but has no WAV path to give voice_clone.`,
-		Meta:        viewMeta(LabURI),
-		Annotations: &mcp.ToolAnnotations{Title: "Open the voice lab", ReadOnlyHint: true, OpenWorldHint: boolPtr(false)},
-	}, h.openVoiceLab)
-
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "get_voice_sample",
-		Title:       "Get voice reference (views)",
-		Description: "Used by the Orbiq views to play a voice's reference recording.",
-		Meta:        appOnlyMeta(),
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolPtr(false)},
-	}, h.getVoiceSample)
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "create_voice",
-		Title:       "Create voice (voice lab)",
-		Description: "Used by the voice lab view to create a voice from recorded or uploaded audio.",
-		Meta:        appOnlyMeta(),
-		Annotations: &mcp.ToolAnnotations{OpenWorldHint: boolPtr(false), DestructiveHint: boolPtr(false)},
-	}, h.createVoice)
+	if len(widgets["composer"]) > 0 {
+		mcp.AddTool(s, &mcp.Tool{
+			Name:  "open_studio",
+			Title: "Speech composer",
+			Description: `Open a focused text-to-speech composer inline in the chat. The user picks a voice per speaker (single or multi-speaker dialogue), writes or edits a script, inserts audio tags and generates takes without leaving the conversation.
+Use it when the user wants to compose or tweak a script interactively. Optionally pre-fill it with text and a voice, dialogue turns, or optional sampling parameters.`,
+			Meta:        viewMeta(ComposerURI),
+			Annotations: &mcp.ToolAnnotations{Title: "Speech composer", ReadOnlyHint: true, OpenWorldHint: boolPtr(false)},
+		}, h.openStudio)
+	}
+	if len(widgets["clone"]) > 0 {
+		mcp.AddTool(s, &mcp.Tool{
+			Name:        "open_voice_lab",
+			Title:       "Voice clone",
+			Description: `Open the voice clone panel inline: the user uploads or records 5-15 s of clean speech, enters the transcript, creates a cloned voice and can audition it. Use it when the user wants to clone a voice without passing a local WAV path to voice_clone.`,
+			Meta:        viewMeta(CloneURI),
+			Annotations: &mcp.ToolAnnotations{Title: "Voice clone", ReadOnlyHint: true, OpenWorldHint: boolPtr(false)},
+		}, h.openVoiceLab)
+		mcp.AddTool(s, &mcp.Tool{
+			Name:        "create_voice",
+			Title:       "Create voice (voice clone)",
+			Description: "Used by the voice clone panel to create a voice from recorded or uploaded audio.",
+			Meta:        appOnlyMeta(),
+			Annotations: &mcp.ToolAnnotations{OpenWorldHint: boolPtr(false), DestructiveHint: boolPtr(false)},
+		}, h.createVoice)
+	}
+	if len(widgets["voices"]) > 0 || len(widgets["composer"]) > 0 {
+		mcp.AddTool(s, &mcp.Tool{
+			Name:        "get_voice_sample",
+			Title:       "Get voice reference (views)",
+			Description: "Used by the Orbiq views to play a voice's reference recording.",
+			Meta:        appOnlyMeta(),
+			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolPtr(false)},
+		}, h.getVoiceSample)
+	}
 }
 
-// withView tags the bundle's <html> element with the view it should render.
-func withView(bundle []byte, view string) string {
-	return string(bytes.Replace(bundle, []byte("<html"), []byte(`<html data-view="`+view+`"`), 1))
-}
-
-// ---------------------------------------------------------------- studio
+// ---------------------------------------------------------------- composer
 
 type StudioInput struct {
 	Text      string         `json:"text,omitempty" jsonschema:"script to pre-fill (single speaker)"`
 	VoiceName string         `json:"voice_name,omitempty" jsonschema:"voice for the pre-filled text"`
 	VoiceID   string         `json:"voice_id,omitempty" jsonschema:"voice_id for the pre-filled text"`
 	Turns     []DialogueTurn `json:"turns,omitempty" jsonschema:"pre-fill a dialogue instead: one entry per speaker turn"`
+	SamplingInput
 }
 
 type studioBlock struct {
@@ -146,22 +149,28 @@ func (h *handlers) openStudio(ctx context.Context, _ *mcp.CallToolRequest, in St
 		}
 		blocks = []studioBlock{{v.ID, in.Text}}
 	}
-	msg := fmt.Sprintf("Opened the Orbiq studio inline with %d voices", len(vs))
+	msg := fmt.Sprintf("Opened the Orbiq speech composer inline with %d voices", len(vs))
 	if len(blocks) > 0 {
 		msg += fmt.Sprintf(" and a %d-block script", len(blocks))
 	}
 	msg += ". The user can edit, pick voices and generate there; generations also appear in get_history."
 	r := textResult(msg)
-	r.StructuredContent = map[string]any{
-		"view": "studio", "voices": cards(vs), "blocks": blocks,
-		"model": h.viewModel(ctx), "defaults": engine.DefaultParams(),
+	sc := map[string]any{
+		"voices":   cards(vs),
+		"blocks":   blocks,
+		"model":    h.viewModel(ctx),
+		"defaults": engine.DefaultParams(),
 	}
+	if sampling := in.overrides(); sampling != nil {
+		sc["sampling"] = sampling
+	}
+	r.StructuredContent = sc
 	return r, nil, nil
 }
 
 func (h *handlers) openVoiceLab(ctx context.Context, _ *mcp.CallToolRequest, _ Empty) (*mcp.CallToolResult, any, error) {
-	r := textResult("Opened the Orbiq voice lab inline. The user can upload or record a reference there and create a voice; ask them to tell you its name afterwards, or call search_voices.")
-	r.StructuredContent = map[string]any{"view": "lab", "model": h.viewModel(ctx)}
+	r := textResult("Opened the Orbiq voice clone panel inline. The user can upload or record a reference there and create a voice; ask them to tell you its name afterwards, or call search_voices.")
+	r.StructuredContent = map[string]any{"model": h.viewModel(ctx)}
 	return r, nil, nil
 }
 
