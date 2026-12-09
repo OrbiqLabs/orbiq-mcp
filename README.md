@@ -4,13 +4,13 @@ Local text-to-speech for Claude and other MCP clients, running open speech model
 It is one Go binary that bundles three things:
 
 - an **MCP server** (stdio and Streamable HTTP) whose tools follow the conventions of ElevenLabs' MCP server: `text_to_speech`, `text_to_dialogue`, `search_voices`, `voice_clone`, …;
-- an **MCP App** with four inline views that render inside the chat:
-  - **Player** (`ui://orbiq/player.html`): each generated take with a waveform, its transcript, Regenerate, Change voice and Open in playground;
-  - **Voices** (`ui://orbiq/voices.html`): search and filter the library, play each reference, try a line in any voice, and hand the pick back to the chat;
-  - **Studio** (`ui://orbiq/studio.html`): a multi-speaker editor with a voice picker per block, an audio-tag palette, temperature and seed, and a list of takes to compare;
-  - **Voice lab** (`ui://orbiq/voice-lab.html`): upload or record a reference, listen back, name it, clone it and audition the new voice right away.
+- an **MCP App** with four independent, single-purpose inline panels that render inside the chat:
+  - **Player** (`ui://orbiq/player.html`): compact waveform player for `text_to_speech` and `text_to_dialogue`, with speaker orbs, tabular telemetry, Regenerate, Open in playground, and a collapsible transcript;
+  - **Composer** (`ui://orbiq/composer.html`): focused inline script composer (`open_studio`) with a voice selector per speaker block, an expandable `+ Tag` drawer, `+ Speaker`, and a compact take preview strip;
+  - **Voices** (`ui://orbiq/voices.html`): standalone voice library browser (`search_voices`) with search and language filters, inline reference playback, read-only transcript details, and `Use`;
+  - **Voice clone** (`ui://orbiq/clone.html`): upload or record 5–15 s of clean speech (`open_voice_lab`), transcribe, create, and audition a cloned voice.
 
-  Voices, Studio and Voice lab share one tabbed card, so the user can move between them without another prompt. Inline views show up in hosts that support MCP Apps, such as Claude Desktop, claude.ai and Antigravity; terminal clients such as Claude Code get the text result only;
+  Each panel renders directly in chat with no tab bar or cross-panel links. Metadata tools (`get_voice`, `check_status`, `list_models`, `get_history`) stay headless JSON/text. Inline views show up in hosts that support MCP Apps, such as Claude Desktop, claude.ai and Antigravity; terminal clients such as Claude Code get the text result only;
 - a **web playground** at `http://127.0.0.1:7788` with a multi-speaker editor, audio tags, a voice library with cloning, history and engine management.
 
 Nothing leaves your machine. Neither the playground nor the MCP server needs an API key, and there is no per-character billing.
@@ -70,13 +70,14 @@ Try asking:
 | --- | --- |
 | `text_to_speech` | Speak text with one voice. Saves a WAV (and/or returns it inline) and renders the inline player. |
 | `text_to_dialogue` | Multi-speaker dialogue from `inputs: [{text, voice_name}]`, rendered turn by turn and joined. |
-| `search_voices` / `get_voice` | Browse the local voice library; renders the Voices view. |
-| `open_studio` | Open the Studio view, optionally prefilled with text, a voice or dialogue turns. |
-| `open_voice_lab` | Open the Voice lab to upload or record a reference and clone it. |
+| `search_voices` | Browse and filter the local voice library; renders the inline **Voices** panel. |
+| `get_voice` | Get details and `ref_text` of one voice by `voice_id` (headless JSON, no UI panel). |
+| `open_studio` | Open the inline **Composer** panel (`ui://orbiq/composer.html`), optionally prefilled with text, voice, turns, or silent sampling defaults. |
+| `open_voice_lab` | Open the inline **Voice clone** panel (`ui://orbiq/clone.html`) to upload or record a reference and clone it. |
 | `voice_clone` | Create a voice from a WAV file (2–30 s; 8–15 s works best) plus its exact transcript. |
-| `list_models` | The model catalog, with the loaded model's quant, capabilities and memory tier. |
-| `check_status` | Engine, GPU, setup progress and the playground URL. |
-| `setup_engine` | Download the engine and model when they are missing. |
+| `list_models` | The model catalog, with the loaded model's quant, capabilities, memory tier, VRAM use, and engine version. |
+| `check_status` | Engine state, installed engine version, GPU, setup progress, and the playground URL. |
+| `setup_engine` | Download missing engine/model/voices, or pass `upgrade_engine: true` to upgrade the managed `orbiq-engine` to the latest release. |
 | `get_history` | Recent generations. |
 | `play_audio` | Play a WAV through the system speakers. |
 
@@ -122,8 +123,8 @@ Claude ──stdio──▶ orbiq-mcp (stdio) ──HTTP──▶ orbiq-mcp serv
 ```
 
 - One FIFO worker serialises GPU work, and every client shares the same queue and history.
-- Long text is split at sentence boundaries, and a leading `[direction]` is carried into each later chunk. Chunks are joined with short raised-cosine crossfades.
-- The engine keeps only the most recently used reference voice encoded. Dialogue turns are therefore rendered grouped by voice, starting with the voice that is already warm, and put back in script order afterwards. This keeps voice switches, and their prefill cost, to a minimum.
+- On `orbiq-engine v0.2.0+` (`~3.4×` real time on a 6 GB GPU), VI/EN/Latin single-speaker blocks are sent directly to the engine's native `LongFormSynthesizer` (rolling `[Reference 2]` prosody continuity, `DecodeGuard` anti-loop retries, and cosine crossfades). CJK scripts and legacy `< v0.2.0` engines (or `ORBIQ_CLIENT_CHUNK=1`) still use Go-side sentence chunking with raised-cosine crossfades.
+- `orbiq-engine v0.2.0` caches up to **4 reference voices** in its LRU `RefPrefixCache`. Multi-speaker dialogues with `<= 4` distinct voices run in natural turn order without forced voice grouping; dialogues with `> 4` voices (or on `< v0.2.0` engines) group turns by voice first to minimize prefill overhead.
 - Generated audio is 44.1 kHz mono WAV.
 - Adding a model means adding one entry to `internal/models`: its name, vendor, Hugging Face repo, file layout, quants and capabilities. The daemon, MCP tools, playground and player read everything model-specific from there, and each history item records the model that rendered it.
 
@@ -134,7 +135,7 @@ More detail is in [`docs/design.md`](docs/design.md).
 You need Go 1.25+ and Node 20+.
 
 ```sh
-cd web && npm ci && npm run build && cd ..   # playground -> internal/webui/dist, player -> internal/webui/widget
+cd web && npm ci && npm run build && cd ..   # playground -> internal/webui/dist, 4 inline widgets -> internal/webui/widget
 go build -o bin/orbiq-mcp ./cmd/orbiq-mcp
 ```
 
@@ -142,7 +143,7 @@ On Windows, `./scripts/build.ps1` does both steps, and `-Release vX.Y.Z` package
 The built UI is committed, so `go install github.com/OrbiqLabs/orbiq-mcp/cmd/orbiq-mcp@latest` gives a complete binary.
 
 For UI development, run `npm run dev` in `web/` with a daemon on `:7788`. Vite proxies `/api` and `/mcp` to the daemon.
-`web/dev/host.html` is a small MCP Apps host harness that forwards every tool call to the daemon's `/mcp`. Pick the view with `?tool=`: `text_to_dialogue` (replays the latest generation), `open_studio`, `search_voices` or `open_voice_lab`.
+`web/dev/host.html` is a small MCP Apps host harness that routes each tool to its standalone widget HTML and forwards tool calls to the daemon's `/mcp` (with mock fallback when offline). Pick the panel with `?tool=`: `text_to_speech`, `text_to_dialogue` (replays the latest generation), `open_studio`, `search_voices`, or `open_voice_lab`.
 `go run ./tools/mcpcheck -stdio bin/orbiq-mcp.exe -gen` runs an end-to-end smoke test over either transport.
 
 ## License

@@ -147,6 +147,7 @@ export interface ModelSpec {
 export interface Readiness {
   external: boolean
   engine_dir: string
+  engine_version?: string
   engine_ok: boolean
   model_dir: string
   model_ok: boolean
@@ -236,8 +237,9 @@ async function req<T>(method: string, path: string, body?: unknown, signal?: Abo
 
 export const api = {
   status: () => req<Status>('GET', '/api/status'),
-  setup: () => req<SetupState>('POST', '/api/setup'),
+  setup: (upgradeEngine = false) => req<SetupState>('POST', '/api/setup', upgradeEngine ? { upgrade_engine: true } : undefined),
   cancelSetup: () => req<SetupState>('POST', '/api/setup/cancel'),
+  latestEngine: () => req<{ installed: string; latest: string; update_available: boolean }>('GET', '/api/engine/latest'),
   startEngine: () => req<EngineStatus>('POST', '/api/engine/start'),
   stopEngine: () => req<EngineStatus>('POST', '/api/engine/stop'),
   logs: () => req<{ lines: string[] | null }>('GET', '/api/engine/logs'),

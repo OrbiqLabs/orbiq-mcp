@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Icon from '../components/Icon.vue'
 import { api, type Config } from '../lib/api'
 import { fmtBytes, TIERS } from '../lib/format'
@@ -16,6 +16,34 @@ const catalog = computed(() => r.value?.models ?? [])
 const downloadGB = computed(() => model.value?.quants.find((q) => q.id === r.value?.quant)?.gb ?? 0)
 const installed = computed(() => !!r.value && (r.value.external || (r.value.engine_ok && r.value.model_ok)))
 const busy = ref(false)
+const latestInfo = ref<{ installed: string; latest: string; update_available: boolean } | null>(null)
+let latestChecked = false
+
+async function checkLatestEngine() {
+  try {
+    latestInfo.value = await api.latestEngine()
+  } catch {
+    /* non-blocking: ignore offline or network errors */
+  }
+}
+
+watch(
+  () => [r.value?.external, r.value?.engine_version] as const,
+  ([external, ver]) => {
+    if (external === false && !latestChecked) {
+      latestChecked = true
+      void checkLatestEngine()
+    } else if (!external && latestInfo.value && ver && latestInfo.value.latest === ver) {
+      latestInfo.value = { ...latestInfo.value, installed: ver, update_available: false }
+    }
+  },
+  { immediate: true },
+)
+
+async function upgradeEngine() {
+  await act(() => api.setup(true))
+  void checkLatestEngine()
+}
 
 const stateText = computed(
   () =>
@@ -160,7 +188,10 @@ onBeforeUnmount(() => clearInterval(logTimer))
           </span>
           <div>
             <div class="eyebrow">Status</div>
-            <div class="hero-state">{{ stateText }}</div>
+            <div class="hero-state-row">
+              <span class="hero-state">{{ stateText }}</span>
+              <span v-if="r?.engine_version" class="chip accent tabular">orbiq-engine {{ r.engine_version }}</span>
+            </div>
             <div class="muted small">
               <template v-if="state === 'ready'">PID {{ eng?.pid }} · up {{ uptime }} · {{ eng?.url }}</template>
               <template v-else-if="state === 'error'">{{ eng?.error }}</template>
@@ -171,6 +202,14 @@ onBeforeUnmount(() => clearInterval(logTimer))
           </div>
           <span class="grow"></span>
           <div class="hero-acts">
+            <button
+              v-if="latestInfo?.update_available && latestInfo.latest && !r?.external && !setup?.running"
+              class="btn"
+              :disabled="busy"
+              @click="upgradeEngine"
+            >
+              <Icon name="download" :size="15" /> Update to {{ latestInfo.latest }}
+            </button>
             <button v-if="state === 'ready' || state === 'starting'" class="btn" :disabled="busy" @click="act(api.stopEngine)">
               <Icon name="power" :size="15" /> Stop
             </button>
@@ -213,7 +252,7 @@ onBeforeUnmount(() => clearInterval(logTimer))
               <code>{{ r?.data_dir }}</code>. Resumable and checksum-verified.
             </p>
           </div>
-          <button v-if="!setup?.running" class="btn dark" :disabled="busy" @click="act(api.setup)"><Icon name="download" :size="15" /> {{ setup?.error ? 'Retry' : 'Start setup' }}</button>
+          <button v-if="!setup?.running" class="btn dark" :disabled="busy" @click="act(() => api.setup())"><Icon name="download" :size="15" /> {{ setup?.error ? 'Retry' : 'Start setup' }}</button>
           <button v-else class="btn" @click="act(api.cancelSetup)">Cancel</button>
         </div>
         <ol class="steps">
@@ -419,11 +458,23 @@ onBeforeUnmount(() => clearInterval(logTimer))
     transform: rotate(360deg);
   }
 }
+.hero-state-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
 .hero-state {
   font-size: 22px;
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.2;
+}
+.hero-acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .stats {
   display: grid;
