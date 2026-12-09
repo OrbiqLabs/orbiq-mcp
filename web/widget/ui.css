@@ -32,20 +32,53 @@ body {
 }
 .w-card {
   position: relative;
-  border-radius: 14px;
-  border: 1px solid var(--line);
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid var(--glass-border);
   padding: 12px 14px;
   display: grid;
   gap: 10px;
+  --surface-2: rgb(255 255 252 / 0.66);
+  --surface-sunk: rgb(222 232 198 / 0.44);
   background:
-    radial-gradient(60% 100% at 12% 0%, rgb(138 180 62 / 0.08), transparent 70%),
-    var(--surface-solid);
-  box-shadow: var(--orbiq-shadow-sm);
+    linear-gradient(155deg, rgb(255 255 250 / 0.34) 0%, rgb(243 247 232 / 0.14) 100%),
+    radial-gradient(76% 70% at 8% 4%, rgb(184 214 132 / 0.54) 0%, transparent 66%),
+    radial-gradient(66% 64% at 94% 6%, rgb(255 254 246 / 0.92) 0%, transparent 64%),
+    radial-gradient(74% 68% at 90% 96%, rgb(212 222 148 / 0.52) 0%, transparent 66%),
+    radial-gradient(64% 58% at 12% 96%, rgb(164 198 118 / 0.38) 0%, transparent 64%),
+    #f4f6ea;
+  box-shadow:
+    0 0 0 1px var(--glass-ring),
+    inset 0 1px 0 var(--glass-highlight),
+    var(--orbiq-shadow-sm);
 }
 :root[data-theme='dark'] .w-card {
+  --surface-2: rgb(32 42 22 / 0.58);
+  --surface-sunk: rgb(11 16 7 / 0.46);
   background:
-    radial-gradient(60% 100% at 12% 0%, rgb(154 196 74 / 0.08), transparent 70%),
-    var(--surface-solid);
+    linear-gradient(150deg, rgb(255 255 244 / 0.05) 0%, transparent 46%, rgb(0 0 0 / 0.16) 100%),
+    radial-gradient(76% 68% at 8% 4%, rgb(112 156 46 / 0.36) 0%, transparent 66%),
+    radial-gradient(64% 58% at 94% 6%, rgb(166 188 86 / 0.20) 0%, transparent 62%),
+    radial-gradient(72% 70% at 90% 96%, rgb(82 122 34 / 0.34) 0%, transparent 66%),
+    radial-gradient(62% 56% at 12% 96%, rgb(48 72 22 / 0.42) 0%, transparent 64%),
+    #141a0e;
+}
+.w-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background-image: var(--grain);
+  background-size: 180px 180px;
+  opacity: 0.22;
+  mix-blend-mode: overlay;
+  pointer-events: none;
+}
+:root[data-theme='dark'] .w-card::before {
+  opacity: 0.32;
+  mix-blend-mode: soft-light;
 }
 
 .w-head {
