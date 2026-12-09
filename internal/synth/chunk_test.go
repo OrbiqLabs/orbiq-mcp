@@ -70,3 +70,25 @@ func TestTagsDoNotCountTowardBudget(t *testing.T) {
 		t.Fatalf("tag weight = %v", w)
 	}
 }
+
+func TestHasCJK(t *testing.T) {
+	cases := []struct {
+		text string
+		want bool
+	}{
+		{"你听，外面好像有脚步声。", true},
+		{"やった！ついに完成したよ！", true},
+		{"カタカナと漢字", true},
+		{"안녕하세요, 반갑습니다.", true},
+		{"Hello 世界", true},
+		{"Ở bộ lạc Hố Băng có một luật siêu dị!", false},
+		{"[warmly] Xin chào mọi người! Today is great.", false},
+		{"¡No puedo creer que me hayas mentido otra vez!", false},
+		{"", false},
+	}
+	for _, tc := range cases {
+		if got := HasCJK(tc.text); got != tc.want {
+			t.Errorf("HasCJK(%q) = %v, want %v", tc.text, got, tc.want)
+		}
+	}
+}

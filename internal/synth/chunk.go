@@ -11,6 +11,16 @@ import (
 // slow, expressive read never hits the cap. Weighted length: CJK/kana count ~2.4x latin chars.
 const chunkBudget = 220.0
 
+// HasCJK reports whether s contains any Han, Hiragana, Katakana, or Hangul rune.
+func HasCJK(s string) bool {
+	for _, r := range s {
+		if unicode.Is(unicode.Han, r) || unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r) || unicode.Is(unicode.Hangul, r) {
+			return true
+		}
+	}
+	return false
+}
+
 func weight(r rune) float64 {
 	switch {
 	case unicode.Is(unicode.Han, r), unicode.Is(unicode.Hiragana, r), unicode.Is(unicode.Katakana, r), unicode.Is(unicode.Hangul, r):

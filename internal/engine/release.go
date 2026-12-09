@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"bufio"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -14,8 +15,97 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 )
+
+var githubAPIBase = "https://api.github.com"
+
+type semver struct {
+	major, minor, patch int
+	pre                 string
+}
+
+func parseSemver(s string) (semver, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return semver{}, false
+	}
+	if s[0] == 'v' || s[0] == 'V' {
+		s = s[1:]
+	}
+	if core, _, ok := strings.Cut(s, "+"); ok {
+		s = core
+	}
+	core, pre, hasPre := strings.Cut(s, "-")
+	if hasPre && pre == "" {
+		return semver{}, false
+	}
+	parts := strings.Split(core, ".")
+	if len(parts) != 3 {
+		return semver{}, false
+	}
+	var nums [3]int
+	for i, p := range parts {
+		if p == "" {
+			return semver{}, false
+		}
+		for j := 0; j < len(p); j++ {
+			if p[j] < '0' || p[j] > '9' {
+				return semver{}, false
+			}
+		}
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			return semver{}, false
+		}
+		nums[i] = n
+	}
+	return semver{major: nums[0], minor: nums[1], patch: nums[2], pre: pre}, true
+}
+
+// CompareSemver compares two version tags (optional "v" prefix + major.minor.patch).
+// Non-semver tags compare below valid semver and equal to each other so callers can fall back to mtime.
+func CompareSemver(a, b string) int {
+	va, okA := parseSemver(a)
+	vb, okB := parseSemver(b)
+	if !okA && !okB {
+		return 0
+	}
+	if okA != okB {
+		if okA {
+			return 1
+		}
+		return -1
+	}
+	if va.major != vb.major {
+		return cmp.Compare(va.major, vb.major)
+	}
+	if va.minor != vb.minor {
+		return cmp.Compare(va.minor, vb.minor)
+	}
+	if va.patch != vb.patch {
+		return cmp.Compare(va.patch, vb.patch)
+	}
+	if va.pre == vb.pre {
+		return 0
+	}
+	if va.pre == "" {
+		return 1
+	}
+	if vb.pre == "" {
+		return -1
+	}
+	return strings.Compare(va.pre, vb.pre)
+}
+
+// IsLegacyEngineTag reports whether tag parses as valid semver strictly below v0.2.0.
+func IsLegacyEngineTag(tag string) bool {
+	if _, ok := parseSemver(tag); !ok {
+		return false
+	}
+	return CompareSemver(tag, "v0.2.0") < 0
+}
 
 type ghAsset struct {
 	Name string `json:"name"`
@@ -43,11 +133,21 @@ func platformSuffix() (string, error) {
 	return "", fmt.Errorf("no prebuilt engine for %s (NVIDIA CUDA on Windows or Linux only)", runtime.GOOS)
 }
 
+// LatestReleaseTag returns the tag name of the newest non-draft release for repo.
+func LatestReleaseTag(ctx context.Context, repo string) (string, error) {
+	rel, err := findRelease(ctx, repo, "")
+	if err != nil {
+		return "", err
+	}
+	return rel.Tag, nil
+}
+
 // findRelease returns the requested tag, or the newest non-draft release (prereleases included).
 func findRelease(ctx context.Context, repo, tag string) (*ghRelease, error) {
-	url := "https://api.github.com/repos/" + repo + "/releases?per_page=10"
+	base := strings.TrimRight(githubAPIBase, "/")
+	url := base + "/repos/" + repo + "/releases?per_page=10"
 	if tag != "" {
-		url = "https://api.github.com/repos/" + repo + "/releases/tags/" + tag
+		url = base + "/repos/" + repo + "/releases/tags/" + tag
 	}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	req.Header.Set("Accept", "application/vnd.github+json")

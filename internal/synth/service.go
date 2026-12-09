@@ -17,9 +17,10 @@ import (
 )
 
 const (
-	sentenceGap = 0.16 // seconds between chunks of one speaker
-	speakerGap  = 0.28 // seconds between dialogue turns
-	maxChars    = 10000
+	sentenceGap         = 0.16 // seconds between chunks of one speaker
+	speakerGap          = 0.28 // seconds between dialogue turns
+	maxChars            = 10000
+	engineRefCacheSlots = 4 // orbiq-engine v0.2.0 keeps 4 voices hot in LRU RefPrefixCache
 )
 
 // Block is one speaker turn in the editor.
@@ -74,11 +75,21 @@ type Service struct {
 	Bus     *events.Bus
 	// Model reports the "<model id>:<quant>" in use; recorded on every history item.
 	Model func() string
+	// NativeLongForm reports whether the engine handles long-form synthesis natively
+	// and keeps a 4-voice LRU reference cache (nil defaults to true).
+	NativeLongForm func() bool
 
 	queue   chan *job
 	mu      sync.Mutex
 	pending []pendingJob
 	warm    string // voice whose reference the engine encoded last
+}
+
+func (s *Service) nativeLongForm() bool {
+	if s.NativeLongForm == nil {
+		return true
+	}
+	return s.NativeLongForm()
 }
 
 func (s *Service) modelID() string {
@@ -253,8 +264,10 @@ func (s *Service) run(j *job) (store.Item, error) {
 		chunks []string
 		text   string
 	}
+	native := s.nativeLongForm()
 	var plans []plan
 	total := 0
+	distinct := make(map[string]struct{}, len(j.req.Blocks))
 	for _, b := range j.req.Blocks {
 		v, err := s.Voices.Get(b.VoiceID)
 		if err != nil {
@@ -264,8 +277,15 @@ func (s *Service) run(j *job) (store.Item, error) {
 		if err != nil {
 			return store.Item{}, fmt.Errorf("voice %s: %w", v.Name, err)
 		}
-		c := Chunk(b.Text)
+		var c []string
+		if native && !HasCJK(b.Text) {
+			// Delegate VI/EN/Latin long-form chunking, rolling [Reference 2] prosody, and DecodeGuard to v0.2.0.
+			c = []string{b.Text}
+		} else {
+			c = Chunk(b.Text)
+		}
 		total += len(c)
+		distinct[v.ID] = struct{}{}
 		plans = append(plans, plan{voice: v, ref: ref, chunks: c, text: b.Text})
 	}
 	start := time.Now()
@@ -273,34 +293,44 @@ func (s *Service) run(j *job) (store.Item, error) {
 	var rtfSum float64
 	s.publish(JobUpdate{JobID: j.id, ClientJobID: j.req.ClientJobID, State: "running", Done: 0, Total: total})
 
-	// The engine keeps only the most recent reference voice encoded; switching voices costs a
-	// multi-second prefill. Render grouped by voice (starting with the one already warm) and
-	// put the clips back in script order afterwards.
+	// On v0.2.0+, keep natural script turn order whenever <= 4 distinct voices stay hot in the
+	// 4-slot LRU RefPrefixCache; otherwise group by voice (starting with the warm one) to avoid evictions.
+	order := make([]int, 0, len(plans))
+	if native && len(distinct) <= engineRefCacheSlots {
+		for i := range plans {
+			order = append(order, i)
+		}
+	} else {
+		for _, vid := range voiceOrder(plans, func(p plan) string { return p.voice.ID }, s.warmVoice()) {
+			for i, p := range plans {
+				if p.voice.ID == vid {
+					order = append(order, i)
+				}
+			}
+		}
+	}
+
 	parts := make([][]wav.Audio, len(plans))
 	for i, p := range plans {
 		parts[i] = make([]wav.Audio, len(p.chunks))
 	}
-	for _, vid := range voiceOrder(plans, func(p plan) string { return p.voice.ID }, s.warmVoice()) {
-		for i, p := range plans {
-			if p.voice.ID != vid {
-				continue
+	for _, i := range order {
+		p := plans[i]
+		for k, c := range p.chunks {
+			a, tel, err := client.Speech(j.ctx, c, p.ref, p.voice.RefText, j.req.Params, 0)
+			if err != nil {
+				return store.Item{}, err
 			}
-			for k, c := range p.chunks {
-				a, tel, err := client.Speech(j.ctx, c, p.ref, p.voice.RefText, j.req.Params, 0)
-				if err != nil {
-					return store.Item{}, err
-				}
-				s.setWarmVoice(vid)
-				if a.Rate != wav.EngineRate {
-					a = wav.Resample(a, wav.EngineRate)
-				}
-				slog.Debug("chunk", "voice", p.voice.Name, "chars", len(c), "audio_s", a.Duration(),
-					"prefill_ms", tel.PrefillMs, "decode_ms", tel.DecodeMs, "wall_ms", tel.WallMs)
-				parts[i][k] = a
-				rtfSum += tel.RTF
-				done++
-				s.publish(JobUpdate{JobID: j.id, ClientJobID: j.req.ClientJobID, State: "running", Done: done, Total: total})
+			s.setWarmVoice(p.voice.ID)
+			if a.Rate != wav.EngineRate {
+				a = wav.Resample(a, wav.EngineRate)
 			}
+			slog.Debug("chunk", "voice", p.voice.Name, "chars", len(c), "audio_s", a.Duration(),
+				"prefill_ms", tel.PrefillMs, "decode_ms", tel.DecodeMs, "wall_ms", tel.WallMs)
+			parts[i][k] = a
+			rtfSum += tel.RTF
+			done++
+			s.publish(JobUpdate{JobID: j.id, ClientJobID: j.req.ClientJobID, State: "running", Done: done, Total: total})
 		}
 	}
 	turns := make([]wav.Audio, len(plans))

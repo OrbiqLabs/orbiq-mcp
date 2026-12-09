@@ -22,6 +22,8 @@ import (
 // Version is overridden at release time with -ldflags "-X .../internal/app.Version=x.y.z".
 var Version = "0.1.0"
 
+var installEngine = engine.InstallEngine
+
 type App struct {
 	Cfg     *config.Store
 	Bus     *events.Bus
@@ -61,8 +63,10 @@ func New() (*App, error) {
 		return nil, err
 	}
 	a.Sup = engine.NewSupervisor(func(st engine.Status) { a.Bus.Publish("engine", st) })
+	a.Sup.SetPIDFile(filepath.Join(cfg.DataDir(), "engine.pid"))
 	a.Synth = synth.NewService(a.Voices, a.History, a.Sup, a.Bus)
 	a.Synth.Model = func() string { c := cfg.Get(); return c.Model + ":" + c.Quant }
+	a.Synth.NativeLongForm = a.EngineSupportsNativeLongForm
 	return a, nil
 }
 
@@ -82,6 +86,7 @@ func (a *App) EngineDir() string {
 	}
 	ents, _ := os.ReadDir(root)
 	type cand struct {
+		tag string
 		dir string
 		mod time.Time
 	}
@@ -89,34 +94,67 @@ func (a *App) EngineDir() string {
 	for _, e := range ents {
 		d := filepath.Join(root, e.Name())
 		if st, err := os.Stat(engine.ServerBinary(d)); err == nil && e.IsDir() {
-			cs = append(cs, cand{d, st.ModTime()})
+			cs = append(cs, cand{e.Name(), d, st.ModTime()})
 		}
 	}
-	sort.Slice(cs, func(i, j int) bool { return cs[i].mod.After(cs[j].mod) })
+	sort.Slice(cs, func(i, j int) bool {
+		if cmp := engine.CompareSemver(cs[i].tag, cs[j].tag); cmp != 0 {
+			return cmp > 0
+		}
+		return cs[i].mod.After(cs[j].mod)
+	})
 	if len(cs) == 0 {
 		return ""
 	}
 	return cs[0].dir
 }
 
+// EngineVersion returns the resolved managed engine tag (e.g. "v0.2.0"),
+// or "" for external/custom engines or when no engine is installed.
+func (a *App) EngineVersion() string {
+	c := a.Cfg.Get()
+	if c.EngineURL != "" || c.EngineDir != "" {
+		return ""
+	}
+	ed := a.EngineDir()
+	if ed == "" {
+		return ""
+	}
+	root := filepath.Clean(filepath.Join(a.Cfg.DataDir(), "engine"))
+	if filepath.Dir(filepath.Clean(ed)) != root {
+		return ""
+	}
+	return filepath.Base(ed)
+}
+
+// EngineSupportsNativeLongForm reports whether the configured engine supports
+// orbiq-engine v0.2.0 native long-form synthesis and 4-voice LRU caching.
+func (a *App) EngineSupportsNativeLongForm() bool {
+	if os.Getenv("ORBIQ_CLIENT_CHUNK") == "1" {
+		return false
+	}
+	return !engine.IsLegacyEngineTag(a.EngineVersion())
+}
+
 // Readiness summarises what is installed.
 type Readiness struct {
-	External     bool          `json:"external"`
-	EngineDir    string        `json:"engine_dir"`
-	EngineOK     bool          `json:"engine_ok"`
-	ModelDir     string        `json:"model_dir"`
-	ModelOK      bool          `json:"model_ok"`
-	Model        models.Spec   `json:"model"`  // configured model (name, vendor, capabilities)
-	Models       []models.Spec `json:"models"` // catalog of installable models
-	VoiceCount   int           `json:"voice_count"`
-	Quant        string        `json:"quant"`
-	DataDir      string        `json:"data_dir"`
-	OutputDir    string        `json:"output_dir"`
-	ListenAddr   string        `json:"listen"`
-	AppVersion   string        `json:"version"`
-	QueueLength  int           `json:"queue_length"`
-	HistoryCount int           `json:"history_count"`
-	Executable   string        `json:"executable"` // for MCP client config snippets
+	External      bool          `json:"external"`
+	EngineDir     string        `json:"engine_dir"`
+	EngineOK      bool          `json:"engine_ok"`
+	EngineVersion string        `json:"engine_version,omitempty"`
+	ModelDir      string        `json:"model_dir"`
+	ModelOK       bool          `json:"model_ok"`
+	Model         models.Spec   `json:"model"`  // configured model (name, vendor, capabilities)
+	Models        []models.Spec `json:"models"` // catalog of installable models
+	VoiceCount    int           `json:"voice_count"`
+	Quant         string        `json:"quant"`
+	DataDir       string        `json:"data_dir"`
+	OutputDir     string        `json:"output_dir"`
+	ListenAddr    string        `json:"listen"`
+	AppVersion    string        `json:"version"`
+	QueueLength   int           `json:"queue_length"`
+	HistoryCount  int           `json:"history_count"`
+	Executable    string        `json:"executable"` // for MCP client config snippets
 }
 
 func (a *App) Readiness() Readiness {
@@ -127,22 +165,23 @@ func (a *App) Readiness() Readiness {
 	_, total := a.History.List("", 0, 0)
 	exe, _ := os.Executable()
 	return Readiness{
-		Executable:   exe,
-		External:     c.EngineURL != "",
-		EngineDir:    ed,
-		EngineOK:     ed != "",
-		ModelDir:     md,
-		ModelOK:      spec.Ready(md, c.Quant),
-		Model:        spec,
-		Models:       models.All(),
-		VoiceCount:   a.Voices.Count(),
-		Quant:        c.Quant,
-		DataDir:      a.Cfg.DataDir(),
-		OutputDir:    c.OutputDir,
-		ListenAddr:   c.Listen,
-		AppVersion:   Version,
-		QueueLength:  a.Synth.QueueLength(),
-		HistoryCount: total,
+		Executable:    exe,
+		External:      c.EngineURL != "",
+		EngineDir:     ed,
+		EngineOK:      ed != "",
+		EngineVersion: a.EngineVersion(),
+		ModelDir:      md,
+		ModelOK:       spec.Ready(md, c.Quant),
+		Model:         spec,
+		Models:        models.All(),
+		VoiceCount:    a.Voices.Count(),
+		Quant:         c.Quant,
+		DataDir:       a.Cfg.DataDir(),
+		OutputDir:     c.OutputDir,
+		ListenAddr:    c.Listen,
+		AppVersion:    Version,
+		QueueLength:   a.Synth.QueueLength(),
+		HistoryCount:  total,
 	}
 }
 
@@ -194,9 +233,19 @@ func (a *App) updateSetup(fn func(*SetupState)) {
 	a.Bus.Publish("setup", st)
 }
 
+// SetupOptions configures RunSetupWithOptions.
+type SetupOptions struct {
+	UpgradeEngine bool `json:"upgrade_engine,omitempty"`
+}
+
 // RunSetup installs whatever is missing (engine, model, preset voices) and starts the engine.
 // It returns immediately; progress is published as "setup" events.
 func (a *App) RunSetup() error {
+	return a.RunSetupWithOptions(SetupOptions{})
+}
+
+// RunSetupWithOptions runs setup, optionally upgrading the managed engine to the latest release.
+func (a *App) RunSetupWithOptions(opts SetupOptions) error {
 	a.setupMu.Lock()
 	if a.setup.Running {
 		a.setupMu.Unlock()
@@ -207,7 +256,7 @@ func (a *App) RunSetup() error {
 	a.setup = SetupState{Running: true, Phase: "engine"}
 	a.setupMu.Unlock()
 	go func() {
-		err := a.setupSteps(ctx)
+		err := a.setupSteps(ctx, opts)
 		a.updateSetup(func(s *SetupState) {
 			s.Running = false
 			if err != nil {
@@ -228,12 +277,17 @@ func (a *App) CancelSetup() {
 	a.setupMu.Unlock()
 }
 
-func (a *App) setupSteps(ctx context.Context) error {
+func (a *App) setupSteps(ctx context.Context, opts SetupOptions) error {
 	c := a.Cfg.Get()
-	if c.EngineURL == "" && a.EngineDir() == "" {
+	prevDir := a.EngineDir()
+	if c.EngineURL == "" && c.EngineDir == "" && (prevDir == "" || opts.UpgradeEngine) {
+		reqTag := c.EngineTag
+		if opts.UpgradeEngine {
+			reqTag = ""
+		}
 		var last time.Time
 		var lastDone int64
-		_, tag, err := engine.InstallEngine(ctx, config.DefaultEngineRepo, c.EngineTag,
+		_, tag, err := installEngine(ctx, config.DefaultEngineRepo, reqTag,
 			filepath.Join(a.Cfg.DataDir(), "engine"), func(done, total int64) {
 				a.updateSetup(func(s *SetupState) {
 					s.Phase, s.File, s.Index, s.Count, s.Done, s.Total = "engine", "orbiq-engine", 0, 1, done, total
@@ -242,6 +296,11 @@ func (a *App) setupSteps(ctx context.Context) error {
 			})
 		if err != nil {
 			return err
+		}
+		if opts.UpgradeEngine && c.EngineTag != "" {
+			if _, err := a.Cfg.Update(func(cfg *config.Config) { cfg.EngineTag = "" }); err != nil {
+				return err
+			}
 		}
 		a.updateSetup(func(s *SetupState) { s.File = "orbiq-engine " + tag })
 	}
@@ -269,6 +328,11 @@ func (a *App) setupSteps(ctx context.Context) error {
 	}
 	if c.EngineURL != "" {
 		return nil
+	}
+	if opts.UpgradeEngine && a.EngineDir() != prevDir && a.Sup.Status().State != engine.StateStopped {
+		if err := a.Sup.StopAndWait(8 * time.Second); err != nil {
+			return err
+		}
 	}
 	a.updateSetup(func(s *SetupState) { s.Phase = "starting" })
 	return a.StartEngine()

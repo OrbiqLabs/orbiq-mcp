@@ -42,6 +42,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/engine/start", s.engineStart)
 	mux.HandleFunc("POST /api/engine/stop", s.engineStop)
 	mux.HandleFunc("GET /api/engine/logs", s.engineLogs)
+	mux.HandleFunc("GET /api/engine/latest", s.engineLatest)
 	mux.HandleFunc("GET /api/config", s.getConfig)
 	mux.HandleFunc("PATCH /api/config", s.patchConfig)
 
@@ -138,11 +139,37 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
-	if err := s.A.RunSetup(); err != nil {
+	var in struct {
+		UpgradeEngine bool `json:"upgrade_engine"`
+	}
+	if r.Body != nil {
+		if err := decode(r, &in); err != nil && !errors.Is(err, io.EOF) {
+			writeErr(w, 400, err)
+			return
+		}
+	}
+	if err := s.A.RunSetupWithOptions(app.SetupOptions{UpgradeEngine: in.UpgradeEngine}); err != nil {
 		writeErr(w, 400, err)
 		return
 	}
 	writeJSON(w, 202, s.A.SetupState())
+}
+
+func (s *Server) engineLatest(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	latest, err := engine.LatestReleaseTag(ctx, config.DefaultEngineRepo)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	installed := s.A.EngineVersion()
+	updateAvail := installed != "" && latest != "" && engine.CompareSemver(latest, installed) > 0
+	writeJSON(w, 200, map[string]any{
+		"installed":        installed,
+		"latest":           latest,
+		"update_available": updateAvail,
+	})
 }
 
 func (s *Server) setupCancel(w http.ResponseWriter, r *http.Request) {
