@@ -20,7 +20,7 @@ import (
 )
 
 // Version is overridden at release time with -ldflags "-X .../internal/app.Version=x.y.z".
-var Version = "0.2.1"
+var Version = "0.2.2"
 
 var installEngine = engine.InstallEngine
 

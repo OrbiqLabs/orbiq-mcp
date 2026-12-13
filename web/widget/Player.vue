@@ -17,6 +17,7 @@ import {
   inlineAudio,
   shareContext,
   textOf,
+  toolsBlocked,
   toolInput,
   toolName,
   toolResult,
@@ -38,6 +39,8 @@ const playing = ref(false)
 const time = ref(0)
 const expanded = ref(false)
 const busy = ref(false)
+// The host refused the view's tool call (e.g. Claude Code): offer links instead of a broken player.
+const blocked = ref(false)
 let raf = 0
 
 function modelText(id?: string): string {
@@ -140,7 +143,8 @@ async function loadAudio(id: string, r: ToolResult, skipUrl = false) {
   try {
     src.value = (await generationAudio(id)).src
   } catch (e) {
-    error.value = (e as Error).message
+    if (toolsBlocked.value) blocked.value = true
+    else error.value = (e as Error).message
   }
   phase.value = 'ready'
 }
@@ -161,6 +165,7 @@ function onResult(r: ToolResult) {
   res.value = g
   time.value = 0
   src.value = ''
+  blocked.value = false
   void loadAudio(g.history_id, r)
 }
 
@@ -213,8 +218,22 @@ async function regenerate() {
   }
 }
 
+// Opens a link through the host when it can, else as a plain new-tab link.
+async function openUrl(url?: string) {
+  if (!url) return
+  if (hostCaps.value.openLinks) {
+    try {
+      const r = await app.openLink({ url })
+      if (!r?.isError) return
+    } catch {
+      /* fall through to window.open */
+    }
+  }
+  window.open(url, '_blank', 'noopener')
+}
+
 function openPlayground() {
-  if (res.value?.playground_url) void app.openLink({ url: res.value.playground_url })
+  void openUrl(res.value?.playground_url)
 }
 
 onBeforeUnmount(() => cancelAnimationFrame(raf))
@@ -244,7 +263,7 @@ onBeforeUnmount(() => cancelAnimationFrame(raf))
             <Icon name="refresh" :size="14" />
           </button>
           <button
-            v-if="hostCaps.openLinks && res.playground_url"
+            v-if="res.playground_url"
             type="button"
             class="w-btn ghost icon sm"
             title="Open in Playground"
@@ -287,6 +306,19 @@ onBeforeUnmount(() => cancelAnimationFrame(raf))
         </span>
       </div>
 
+      <div v-if="blocked && res" class="blocked-note">
+        <span>Playback isn't available inside this app.</span>
+        <span class="links">
+          <a v-if="res.playground_url" :href="res.playground_url" target="_blank" rel="noopener" @click.prevent="openUrl(res.playground_url)">
+            Open in Playground <Icon name="external" :size="11" />
+          </a>
+          <a v-if="res.audio_url" :href="res.audio_url" target="_blank" rel="noopener" @click.prevent="openUrl(res.audio_url)">
+            Open audio <Icon name="external" :size="11" />
+          </a>
+        </span>
+        <code v-if="res.file_path" class="path" :title="res.file_path">{{ res.file_path }}</code>
+      </div>
+
       <div v-if="phase === 'error' || (error && phase === 'ready')" class="w-err">
         <Icon name="alert" :size="15" /> {{ error }}
       </div>
@@ -311,6 +343,37 @@ onBeforeUnmount(() => cancelAnimationFrame(raf))
 <style scoped>
 .player-card {
   gap: 8px;
+}
+.blocked-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: var(--color-text-secondary, rgba(0, 0, 0, 0.55));
+}
+.blocked-note .links {
+  display: inline-flex;
+  gap: 12px;
+}
+.blocked-note a {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.blocked-note .path {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  opacity: 0.8;
 }
 .meta-row {
   display: flex;

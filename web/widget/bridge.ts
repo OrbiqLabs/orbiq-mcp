@@ -58,7 +58,7 @@ export interface ToolResult {
   _meta?: Record<string, unknown>
 }
 
-export const app = new App({ name: 'orbiq', version: '0.2.1' }, {}, { autoResize: true })
+export const app = new App({ name: 'orbiq', version: '0.2.2' }, {}, { autoResize: true })
 
 export const connected = ref(false)
 export const connectError = ref('')
