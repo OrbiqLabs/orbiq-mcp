@@ -8,11 +8,14 @@ import { highlight } from '../src/lib/tags'
 import { fmtTime } from '../src/lib/format'
 import {
   app,
+  canCallTools,
   cancelled,
   claimPlayback,
   connectError,
   generationAudio,
   hostCaps,
+  inlineAudio,
+  shareContext,
   textOf,
   toolInput,
   toolName,
@@ -111,7 +114,28 @@ watch(connectError, (e) => {
   }
 })
 
-async function loadAudio(id: string) {
+// Where the current src came from, so a failed URL load can fall back to the next source.
+let source: 'url' | 'inline' | 'tool' = 'tool'
+let lastResult: ToolResult | null = null
+
+async function loadAudio(id: string, r: ToolResult, skipUrl = false) {
+  lastResult = r
+  const url = (r.structuredContent as GenResult | undefined)?.audio_url
+  if (url && !skipUrl) {
+    // Play straight from the playground's HTTP server: no view-initiated tool call needed.
+    source = 'url'
+    src.value = url
+    phase.value = 'ready'
+    return
+  }
+  const inline = inlineAudio(r)
+  if (inline) {
+    source = 'inline'
+    src.value = inline.src
+    phase.value = 'ready'
+    return
+  }
+  source = 'tool'
   phase.value = 'loading'
   try {
     src.value = (await generationAudio(id)).src
@@ -137,7 +161,14 @@ function onResult(r: ToolResult) {
   res.value = g
   time.value = 0
   src.value = ''
-  void loadAudio(g.history_id)
+  void loadAudio(g.history_id, r)
+}
+
+function onAudioError() {
+  if (source !== 'url' || !res.value || !lastResult) return
+  const code = audio.value?.error?.code ?? 0
+  void shareContext(`Orbiq player: could not load audio from ${src.value} (MediaError ${code}); falling back.`)
+  void loadAudio(res.value.history_id, lastResult, true)
 }
 
 function tick() {
@@ -202,6 +233,7 @@ onBeforeUnmount(() => cancelAnimationFrame(raf))
         <span class="w-grow"></span>
         <div v-if="res" class="actions">
           <button
+            v-if="canCallTools()"
             type="button"
             class="w-btn ghost icon sm"
             :disabled="busy || !args"
@@ -271,7 +303,7 @@ onBeforeUnmount(() => cancelAnimationFrame(raf))
         </button>
       </template>
 
-      <audio ref="audio" :src="src || undefined" preload="auto" @play="onPlay" @pause="playing = false" @ended="playing = false"></audio>
+      <audio ref="audio" :src="src || undefined" preload="auto" @play="onPlay" @pause="playing = false" @ended="playing = false" @error="onAudioError"></audio>
     </div>
   </div>
 </template>

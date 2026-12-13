@@ -46,6 +46,7 @@ export interface GenResult {
   model?: string
   file_path?: string
   playground_url: string
+  audio_url?: string
   peaks: number[]
   turns?: Turn[]
 }
@@ -54,9 +55,10 @@ export interface ToolResult {
   isError?: boolean
   structuredContent?: unknown
   content?: { type: string; text?: string }[]
+  _meta?: Record<string, unknown>
 }
 
-export const app = new App({ name: 'orbiq', version: '0.2.0' }, {}, { autoResize: true })
+export const app = new App({ name: 'orbiq', version: '0.2.1' }, {}, { autoResize: true })
 
 export const connected = ref(false)
 export const connectError = ref('')
@@ -114,9 +116,23 @@ export function textOf(r: ToolResult | null | undefined): string {
     .join('\n')
 }
 
+/** Set once the host refuses a view-initiated tool call, so views can hide actions that need one. */
+export const toolsBlocked = ref(false)
+
+/** True when the host lets this view call server tools (and has not refused one yet). */
+export function canCallTools(): boolean {
+  return hostCaps.value.serverTools && !toolsBlocked.value
+}
+
 /** Calls a server tool and returns its structured content, throwing on tool errors. */
 export async function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
-  const r = (await app.callServerTool({ name, arguments: args })) as ToolResult
+  let r: ToolResult
+  try {
+    r = (await app.callServerTool({ name, arguments: args })) as ToolResult
+  } catch (e) {
+    toolsBlocked.value = true
+    throw e
+  }
   if (r.isError) throw new Error(textOf(r).replace(/^Error:\s*/, '') || `${name} failed`)
   return r.structuredContent as T
 }
@@ -147,6 +163,13 @@ export function voiceSample(voiceId: string): Promise<Audio> {
     sampleCache.set(voiceId, p)
   }
   return p
+}
+
+/** The preview clip a generation result carries in _meta (see inlineClip in tools.go), if any. */
+export function inlineAudio(r: ToolResult | null | undefined): Audio | null {
+  const c = r?._meta?.['orbiq/audio'] as Partial<Clip> | undefined
+  if (!c?.data) return null
+  return { src: `data:${c.mime_type || 'audio/wav'};base64,${c.data}`, duration: c.duration_s ?? 0, peaks: [] }
 }
 
 /** The audio of a generation. */

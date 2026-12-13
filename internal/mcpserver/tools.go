@@ -40,7 +40,8 @@ Writing for Orbiq models (same style as ElevenLabs v3/v4 audio tags):
 - Scoped tags change only the enclosed words: <whisper>…</whisper>, <emphasis>…</emphasis>, <soft>…</soft>, <fast>…</fast>, <slow>…</slow>.
 - Punctuation shapes rhythm: ellipses for hesitation, exclamation marks for energy.
 - For conversations use text_to_dialogue with one voice per turn.
-Call search_voices to find voice_ids. A new voice needs a 5–15 s clean WAV and its exact transcript (voice_clone). Generated files are saved locally; mention the path to the user. Generation runs on the local GPU at roughly 3x real time on a 6 GB GPU, with native long-form synthesis (rolling prosody continuity and anti-loop protection) and a 4-voice reference cache for smooth multi-speaker dialogue.`
+Call search_voices to find voice_ids. A new voice needs a 5–15 s clean WAV and its exact transcript (voice_clone). Generated files are saved locally; mention the path to the user. Generation runs on the local GPU at roughly 3x real time on a 6 GB GPU, with native long-form synthesis (rolling prosody continuity and anti-loop protection) and a 4-voice reference cache for smooth multi-speaker dialogue.
+text_to_speech and text_to_dialogue open an interactive inline audio player directly in chat — stop after calling them and do NOT follow up with play_audio (extra tool calls collapse the inline player; reserve play_audio for headless/CLI hosts without inline UI or when explicitly asked to play a local WAV file on system speakers).`
 
 // Options configure tool registration.
 type Options struct {
@@ -90,13 +91,13 @@ func New(b Backend, opt Options) *mcp.Server {
 		Title: "Text to speech",
 		Description: `Convert text to speech with a voice from the library and save it as a WAV file. Supports audio tags ([excited], [whispers], [laughs], <whisper>…</whisper>). Give voice_name or voice_id (not both); defaults to the first voice. Runs on the local GPU.
 
-⚠️ Uses the user's GPU (~3x real time on a 6 GB GPU; native long-form synthesis with rolling prosody & anti-loop protection on orbiq-engine v0.2.0+). Returns the saved file path.`,
+⚠️ Uses the user's GPU (~3x real time on a 6 GB GPU; native long-form synthesis with rolling prosody & anti-loop protection on orbiq-engine v0.2.0+). Returns the saved file path and opens an interactive inline audio player in chat — do NOT call play_audio afterwards.`,
 		Annotations: &mcp.ToolAnnotations{Title: "Text to speech", OpenWorldHint: boolPtr(false), DestructiveHint: boolPtr(false)},
 	}
 	dialogueTool := &mcp.Tool{
 		Name:        "text_to_dialogue",
 		Title:       "Text to dialogue",
-		Description: `Generate a multi-speaker conversation: each input is one turn with its own voice. Turns are rendered in natural script order (up to 4 voices kept hot in the v0.2.0+ reference cache) and joined into one WAV with natural gaps. Audio tags work inside each turn.`,
+		Description: `Generate a multi-speaker conversation: each input is one turn with its own voice. Turns are rendered in natural script order (up to 4 voices kept hot in the v0.2.0+ reference cache) and joined into one WAV with natural gaps. Audio tags work inside each turn. Opens an interactive inline audio player in chat — do NOT call play_audio afterwards.`,
 		Annotations: &mcp.ToolAnnotations{Title: "Text to dialogue", OpenWorldHint: boolPtr(false), DestructiveHint: boolPtr(false)},
 	}
 	if hasPlayer {
@@ -156,7 +157,7 @@ func New(b Backend, opt Options) *mcp.Server {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "play_audio",
 		Title:       "Play audio",
-		Description: "Play a WAV file on the user's speakers.",
+		Description: "Play an existing local WAV file on the user's speakers. Reserve for headless/CLI hosts without an inline player or when the user explicitly asks to play a local file — do NOT call after text_to_speech or text_to_dialogue, which already render an interactive inline audio player.",
 		Annotations: &mcp.ToolAnnotations{Title: "Play audio", OpenWorldHint: boolPtr(false), DestructiveHint: boolPtr(false)},
 	}, h.playAudio)
 
@@ -356,6 +357,7 @@ type GenResult struct {
 	Seed       uint64    `json:"seed"`
 	FilePath   string    `json:"file_path,omitempty"`
 	Playground string    `json:"playground_url"`
+	AudioURL   string    `json:"audio_url,omitempty"` // the take's WAV on the playground server, for views
 	Peaks      []float32 `json:"peaks"`
 	Turns      []Turn    `json:"turns"`
 	Model      string    `json:"model,omitempty"` // display label of the model that rendered it
@@ -376,7 +378,8 @@ func (h *handlers) finish(ctx context.Context, it store.Item, outDir string, pre
 	gr := GenResult{
 		HistoryID: it.ID, Kind: it.Kind, Duration: round(it.Duration, 2), WallMs: it.WallMs,
 		RTF: round(it.RTF, 2), Seed: it.Params.Seed, Playground: h.b.UIURL() + "/#/history?id=" + it.ID,
-		Peaks: it.Peaks, Model: models.LabelOf(it.Model),
+		AudioURL: h.b.UIURL() + "/api/history/" + it.ID + "/audio",
+		Peaks:    it.Peaks, Model: models.LabelOf(it.Model),
 	}
 	var texts []string
 	seen := map[string]bool{}
@@ -422,7 +425,50 @@ func (h *handlers) finish(ctx context.Context, it store.Item, outDir string, pre
 			URI: audioResource + it.ID + ".wav", MIMEType: "audio/wav", Blob: data,
 		}})
 	}
-	return &mcp.CallToolResult{Content: content, StructuredContent: gr}, nil
+	r := &mcp.CallToolResult{Content: content, StructuredContent: gr}
+	if clip, ok := inlineClip(data); ok {
+		// _meta reaches the player view but not the model, so the clip does not cost context.
+		r.Meta = mcp.Meta{inlineAudioKey: clip}
+	}
+	return r, nil
+}
+
+// inlineAudioKey is the _meta key that carries a preview clip for the player view, so it can
+// play without calling back into the server (some hosts do not let views call tools).
+const inlineAudioKey = "orbiq/audio"
+
+// inlineMaxBase64Bytes keeps the embedded preview safely below MCP App hosts' 1 MiB
+// CallToolResult cap (leaving >= 256 KiB for structuredContent and text); longer takes
+// omit _meta["orbiq/audio"] and play via audio_url or get_audio_clip.
+const (
+	inlineMaxBase64Bytes = 768 * 1024
+	inlineMaxSeconds     = 18
+)
+
+// inlineClip downsamples a generation to a compact preview WAV (24 kHz up to 12 s, 16 kHz
+// up to inlineMaxSeconds) and returns it as a data-URL-ready payload when it fits within
+// inlineMaxBase64Bytes. The saved file keeps full quality.
+func inlineClip(data []byte) (map[string]any, bool) {
+	a, err := wav.Decode(data)
+	if err != nil || a.Duration() > inlineMaxSeconds {
+		return nil, false
+	}
+	rate := 24000
+	if a.Duration() > 12 {
+		rate = 16000
+	}
+	if a.Rate < rate {
+		rate = a.Rate
+	}
+	b64 := base64.StdEncoding.EncodeToString(wav.Encode(wav.Resample(a, rate)))
+	if len(b64) > inlineMaxBase64Bytes {
+		return nil, false
+	}
+	return map[string]any{
+		"mime_type":  "audio/wav",
+		"data":       b64,
+		"duration_s": round(a.Duration(), 2),
+	}, true
 }
 
 func round(v float64, n int) float64 {
@@ -721,6 +767,26 @@ func (h *handlers) getHistory(ctx context.Context, _ *mcp.CallToolRequest, in Hi
 	return jsonResult(map[string]any{"items": out}), nil, nil
 }
 
+func playAudioCommand(ctx context.Context, goos, path string) *exec.Cmd {
+	switch goos {
+	case "windows":
+		// Pass path via env var so PowerShell -Command never concatenates trailing args
+		// into the script string or breaks on spaces, quotes, or Unicode characters.
+		cmd := exec.CommandContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command",
+			"(New-Object Media.SoundPlayer $env:ORBIQ_PLAY_PATH).PlaySync()")
+		cmd.Env = append(os.Environ(), "ORBIQ_PLAY_PATH="+path)
+		return cmd
+	case "darwin":
+		return exec.CommandContext(ctx, "afplay", path)
+	default:
+		player := "paplay"
+		if _, err := exec.LookPath(player); err != nil {
+			player = "aplay"
+		}
+		return exec.CommandContext(ctx, player, path)
+	}
+}
+
 func (h *handlers) playAudio(ctx context.Context, _ *mcp.CallToolRequest, in PlayInput) (*mcp.CallToolResult, any, error) {
 	p := in.InputFilePath
 	if _, err := os.Stat(p); err != nil {
@@ -729,21 +795,12 @@ func (h *handlers) playAudio(ctx context.Context, _ *mcp.CallToolRequest, in Pla
 	if !strings.EqualFold(filepath.Ext(p), ".wav") {
 		return errResult(errors.New("only .wav files can be played")), nil, nil
 	}
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "windows":
-		cmd = exec.CommandContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command",
-			"(New-Object Media.SoundPlayer $args[0]).PlaySync()", p)
-	case "darwin":
-		cmd = exec.CommandContext(ctx, "afplay", p)
-	default:
-		player := "paplay"
-		if _, err := exec.LookPath(player); err != nil {
-			player = "aplay"
+	cmd := playAudioCommand(ctx, runtime.GOOS, p)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg != "" {
+			return errResult(fmt.Errorf("playback failed: %w: %s", err, msg)), nil, nil
 		}
-		cmd = exec.CommandContext(ctx, player, p)
-	}
-	if err := cmd.Run(); err != nil {
 		return errResult(fmt.Errorf("playback failed: %w", err)), nil, nil
 	}
 	return textResult("Played " + p), nil, nil

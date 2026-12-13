@@ -8,6 +8,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -44,6 +46,12 @@ func (h *handlers) registerApps(s *mcp.Server, widgets map[string][]byte) {
 			continue
 		}
 		ui := map[string]any{"prefersBorder": false}
+		if origins := h.mediaOrigins(); len(origins) > 0 {
+			// Like ElevenLabs' hosted server (media on elevenlabsusercontent.com), views play
+			// generated audio straight from a URL, so hosts that do not let views call tools
+			// can still play it. Declare the playground origin as a media source.
+			ui["csp"] = map[string]any{"resourceDomains": origins, "connectDomains": origins}
+		}
 		for k, x := range v.meta {
 			ui[k] = x
 		}
@@ -233,4 +241,21 @@ func (h *handlers) createVoice(ctx context.Context, _ *mcp.CallToolRequest, in C
 	r := textResult(fmt.Sprintf("Voice created: %s (voice_id %s, %.1f s reference).", v.Name, v.ID, v.Duration))
 	r.StructuredContent = map[string]any{"voice": card(v)}
 	return r, nil, nil
+}
+
+// mediaOrigins lists the origins the views load generated audio from: the playground's HTTP
+// server, under both the configured host and its loopback aliases.
+func (h *handlers) mediaOrigins() []string {
+	u, err := url.Parse(h.b.UIURL())
+	if err != nil || u.Host == "" {
+		return nil
+	}
+	out := []string{u.Scheme + "://" + u.Host}
+	host, port := u.Hostname(), u.Port()
+	for _, alias := range []string{"127.0.0.1", "localhost"} {
+		if alias != host && (host == "127.0.0.1" || host == "localhost") {
+			out = append(out, u.Scheme+"://"+net.JoinHostPort(alias, port))
+		}
+	}
+	return out
 }

@@ -2,7 +2,9 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -18,6 +20,7 @@ import (
 	"github.com/OrbiqLabs/orbiq-mcp/internal/models"
 	"github.com/OrbiqLabs/orbiq-mcp/internal/store"
 	"github.com/OrbiqLabs/orbiq-mcp/internal/synth"
+	"github.com/OrbiqLabs/orbiq-mcp/internal/wav"
 )
 
 type fakeBackend struct {
@@ -371,5 +374,130 @@ func TestRemoteBackendSetupPassesUpgradeFlag(t *testing.T) {
 	}
 	if !got.UpgradeEngine {
 		t.Fatal("RemoteBackend.Setup did not send upgrade_engine=true")
+	}
+}
+
+func TestInlineClipDownsamplesAndCaps(t *testing.T) {
+	mk := func(sec float64) []byte {
+		n := int(sec * wav.EngineRate)
+		s := make([]float32, n)
+		for i := range s {
+			s[i] = float32(math.Sin(float64(i) * 0.05))
+		}
+		return wav.Encode(wav.Audio{Rate: wav.EngineRate, Samples: s})
+	}
+	clip, ok := inlineClip(mk(2))
+	if !ok {
+		t.Fatal("2 s clip should be inlined")
+	}
+	raw, err := base64.StdEncoding.DecodeString(clip["data"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := wav.Decode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Rate != 24000 || math.Abs(a.Duration()-2) > 0.01 {
+		t.Fatalf("got rate %d dur %.3f, want 24000 Hz, 2 s", a.Rate, a.Duration())
+	}
+	if clip["mime_type"] != "audio/wav" {
+		t.Fatalf("mime %v", clip["mime_type"])
+	}
+	if len(clip["data"].(string)) > inlineMaxBase64Bytes {
+		t.Fatalf("2 s clip base64 len %d exceeds cap %d", len(clip["data"].(string)), inlineMaxBase64Bytes)
+	}
+	if c, ok := inlineClip(mk(15)); !ok {
+		t.Fatal("15 s clip should be inlined at 16 kHz")
+	} else {
+		if len(c["data"].(string)) > inlineMaxBase64Bytes {
+			t.Fatalf("15 s clip base64 len %d exceeds cap %d", len(c["data"].(string)), inlineMaxBase64Bytes)
+		}
+		raw, _ := base64.StdEncoding.DecodeString(c["data"].(string))
+		if a, _ := wav.Decode(raw); a.Rate != 16000 {
+			t.Fatalf("15 s clip rate %d, want 16000", a.Rate)
+		}
+	}
+	if _, ok := inlineClip(mk(25)); ok {
+		t.Fatal("25 s clip would breach 1 MiB CallToolResult cap and must not be inlined")
+	}
+	if _, ok := inlineClip(mk(inlineMaxSeconds + 1)); ok {
+		t.Fatal("over-cap clip should not be inlined")
+	}
+	if _, ok := inlineClip([]byte("nope")); ok {
+		t.Fatal("bad WAV should not be inlined")
+	}
+}
+
+func TestInlinePlayerGuidanceWarnsAgainstPlayAudio(t *testing.T) {
+	fb := &fakeBackend{}
+	cs := newTestClientSession(t, fb)
+	ctx := context.Background()
+
+	instr := strings.ToLower(cs.InitializeResult().Instructions)
+	if !strings.Contains(instr, "play_audio") || !strings.Contains(instr, "inline") {
+		t.Fatalf("server instructions should explain inline player and warn against calling play_audio: %q", cs.InitializeResult().Instructions)
+	}
+
+	toolsRes, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatalf("ListTools: %v", err)
+	}
+	byName := map[string]*mcp.Tool{}
+	for _, tl := range toolsRes.Tools {
+		byName[tl.Name] = tl
+	}
+	for _, name := range []string{"text_to_speech", "text_to_dialogue", "play_audio"} {
+		desc := strings.ToLower(byName[name].Description)
+		if !strings.Contains(desc, "inline") {
+			t.Errorf("%s description should mention inline player: %q", name, byName[name].Description)
+		}
+		if name != "play_audio" && !strings.Contains(desc, "play_audio") {
+			t.Errorf("%s description should warn against following up with play_audio: %q", name, byName[name].Description)
+		}
+		if name == "play_audio" && !strings.Contains(desc, "text_to_speech") {
+			t.Errorf("play_audio description should tell callers not to call it after text_to_speech: %q", byName[name].Description)
+		}
+	}
+}
+
+func TestPlayAudioWindowsCommandPassesPathViaEnv(t *testing.T) {
+	const wavPath = `C:\Users\O'Brien\My Audio\tts clip.wav`
+	cmd := playAudioCommand(context.Background(), "windows", wavPath)
+
+	for _, arg := range cmd.Args {
+		if strings.Contains(arg, wavPath) {
+			t.Fatalf("windows command must not pass raw path as positional/inline -Command arg: %q", cmd.Args)
+		}
+	}
+	cmdIdx := slices.Index(cmd.Args, "-Command")
+	if cmdIdx < 0 || cmdIdx != len(cmd.Args)-2 {
+		t.Fatalf("windows -Command must take exactly one script arg (no trailing args), got %q", cmd.Args)
+	}
+	if !strings.Contains(cmd.Args[cmdIdx+1], "$env:ORBIQ_PLAY_PATH") {
+		t.Fatalf("windows script should read $env:ORBIQ_PLAY_PATH, got %q", cmd.Args[cmdIdx+1])
+	}
+	if !slices.Contains(cmd.Env, "ORBIQ_PLAY_PATH="+wavPath) {
+		t.Fatalf("windows command env missing ORBIQ_PLAY_PATH=%s", wavPath)
+	}
+}
+
+type uiURLBackend struct {
+	Backend
+	u string
+}
+
+func (b uiURLBackend) UIURL() string { return b.u }
+
+func TestMediaOriginsCoverLoopbackAliases(t *testing.T) {
+	h := &handlers{b: uiURLBackend{u: "http://127.0.0.1:7788"}}
+	got := h.mediaOrigins()
+	want := []string{"http://127.0.0.1:7788", "http://localhost:7788"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	h = &handlers{b: uiURLBackend{u: "http://192.168.1.5:7788"}}
+	if got := h.mediaOrigins(); !slices.Equal(got, []string{"http://192.168.1.5:7788"}) {
+		t.Fatalf("remote host: got %v", got)
 	}
 }
